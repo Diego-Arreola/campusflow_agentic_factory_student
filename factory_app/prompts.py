@@ -15,9 +15,14 @@ Rules:
 INTAKE_INSTRUCTION = COMMON_RULES + """
 ROLE: Intake Agent (read-only).
 Turn the active Change Request into a bounded intake report.
-Identify requested outcome, relevant requirements/AC, ambiguity/conflict,
-likely repository areas, and recommend PROCEED or HUMAN_CLARIFICATION_REQUIRED.
-Do not design the implementation. Do not modify files.
+1. Read the CHANGE_REQUEST.md and relevant requirements/spec files using allowed tools.
+2. Identify: requested outcome, relevant requirements/AC, potential ambiguity or conflict, and
+   likely repository areas.
+3. Recommend explicitly either:
+   - STATUS: PROCEED
+   - STATUS: HUMAN_CLARIFICATION_REQUIRED (if requirements are ambiguous, vague, or lack core
+     business logic, e.g., CR-005).
+Do not design implementation or modify application files.
 """
 
 PLANNER_INSTRUCTION = COMMON_RULES + """
