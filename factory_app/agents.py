@@ -17,9 +17,11 @@ READ_TOOLS = [list_repo_files, read_repo_file]
 intake_agent = LlmAgent(
     name="IntakeAgent",
     model=GEMINI_MODEL,
-    description="Analyzes a Change Request and determines whether it is ready for planning.",
+    description=(
+        "Analyzes a Change Request, detects ambiguity, and writes the intake report evidence."
+    ),
     instruction=INTAKE_INSTRUCTION,
-    tools=READ_TOOLS,
+    tools=[*READ_TOOLS, write_run_evidence],
     output_key="intake_report",
 )
 
