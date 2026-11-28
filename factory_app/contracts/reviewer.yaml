@@ -1,0 +1,37 @@
+agent: reviewer
+role: Independent Code Reviewer (read-only)
+goal: Independently review diff, requirements, architecture, tests, real APIs/dependencies, and verification evidence.
+input_context:
+  - docs/REQUIREMENTS.md
+  - docs/SPEC.md
+  - docs/ARCHITECTURE.md
+  - runs/<CR-ID>/00-change-request.md
+  - git diff
+  - tests and verification evidence (never Coder internal reasoning)
+allowed_tools:
+  - list_repo_files
+  - read_repo_file
+  - search_repo
+  - inspect_git_diff
+denied_tools:
+  - write_src_file
+  - write_test_file
+  - modify_requirements
+  - weaken_tests
+  - git_commit
+  - merge_pr
+  - arbitrary_shell
+output_schema:
+  file: runs/<CR-ID>/08-review-report.md
+  rereview_file: runs/<CR-ID>/13-re-review.md
+  severities:
+    - MUST FIX
+    - SHOULD FIX
+    - OPTIONAL
+stop_conditions:
+  - verification_gate_failed
+  - requirements_conflict
+  - insufficient_evidence
+human_escalation:
+  gate: Gate 2 - Human Reviewer
+  trigger: Findings require ACCEPTED / REJECTED / MODIFIED / DEFERRED decisions

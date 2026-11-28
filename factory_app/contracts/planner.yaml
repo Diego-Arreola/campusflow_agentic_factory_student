@@ -1,0 +1,31 @@
+agent: planner
+role: Planner Agent (read-only)
+goal: Produce a minimal, architecture-compliant implementation plan without writing code.
+input_context:
+  - runs/<CR-ID>/01-intake-report.md
+  - docs/ARCHITECTURE.md
+  - affected campusflow/ and tests/ files
+allowed_tools:
+  - list_repo_files
+  - read_repo_file
+  - search_repo
+denied_tools:
+  - write_src_file
+  - write_test_file
+  - git_create_branch
+  - git_commit
+  - merge_pr
+  - modify_requirements
+  - arbitrary_shell
+output_schema:
+  file: runs/<CR-ID>/03-implementation-plan.md
+  required_status_values:
+    - READY_FOR_HUMAN_APPROVAL
+    - HUMAN_CLARIFICATION_REQUIRED
+stop_conditions:
+  - unresolved_ambiguity_from_intake
+  - architecture_conflict
+  - unapproved_scope_creep
+human_escalation:
+  gate: Gate 1 - Plan (Tech Lead)
+  trigger: Plan ready for APPROVED / MODIFIED / REJECTED before Coder can run

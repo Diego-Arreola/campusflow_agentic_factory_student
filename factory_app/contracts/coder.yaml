@@ -1,0 +1,33 @@
+agent: coder
+role: Coder Agent (write-scoped)
+goal: Implement strictly the human-approved plan or authorized review fixes on a dedicated branch.
+input_context:
+  - runs/<CR-ID>/03-implementation-plan.md
+  - runs/<CR-ID>/human-plan-decision.json
+  - affected campusflow/ and tests/product/ files
+allowed_tools:
+  - list_repo_files
+  - read_repo_file
+  - search_repo
+  - write_src_file
+  - write_test_file
+  - run_baseline_verification
+  - inspect_git_diff
+  - git_create_branch
+  - git_commit
+denied_tools:
+  - modify_requirements
+  - weaken_tests
+  - merge_pr
+  - read_secrets
+  - arbitrary_shell
+output_schema:
+  file: runs/<CR-ID>/05-coder-report.md
+  fix_file: runs/<CR-ID>/11-fix-report.md
+stop_conditions:
+  - missing_gate1_approval
+  - change_outside_approved_scope
+  - max_verification_retries_exceeded
+human_escalation:
+  gate: Gate 1 / Tech Lead
+  trigger: Implementation requires scope or architectural changes not in approved plan

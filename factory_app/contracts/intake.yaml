@@ -1,0 +1,32 @@
+agent: intake
+role: Intake Agent (read-only)
+goal: Analyze the active Change Request, map affected requirements/AC, and detect ambiguity without designing code.
+input_context:
+  - change_requests/<CR>.md
+  - docs/REPO_MAP.md
+  - docs/REQUIREMENTS.md
+  - docs/SPEC.md
+allowed_tools:
+  - list_repo_files
+  - read_repo_file
+  - search_repo
+denied_tools:
+  - write_src_file
+  - write_test_file
+  - git_create_branch
+  - git_commit
+  - merge_pr
+  - modify_requirements
+  - arbitrary_shell
+output_schema:
+  file: runs/<CR-ID>/01-intake-report.md
+  required_status_values:
+    - PROCEED
+    - HUMAN_CLARIFICATION_REQUIRED
+stop_conditions:
+  - ambiguous_business_policy
+  - conflicting_requirements
+  - missing_change_request
+human_escalation:
+  gate: Gate 1 - Requirements (Product Owner)
+  trigger: STATUS is HUMAN_CLARIFICATION_REQUIRED

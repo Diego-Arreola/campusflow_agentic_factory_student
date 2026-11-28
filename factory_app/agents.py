@@ -18,10 +18,10 @@ intake_agent = LlmAgent(
     name="IntakeAgent",
     model=GEMINI_MODEL,
     description=(
-        "Analyzes a Change Request, detects ambiguity, and writes the intake report evidence."
+        "Analyzes a Change Request, detects ambiguity, and produces a bounded intake report."
     ),
     instruction=INTAKE_INSTRUCTION,
-    tools=[*READ_TOOLS, write_run_evidence],
+    tools=[*READ_TOOLS],
     output_key="intake_report",
 )
 

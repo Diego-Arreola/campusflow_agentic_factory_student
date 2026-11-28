@@ -8,6 +8,7 @@
 | `campusflow/api.py` | HTTP adapter |
 | `factory_app/agent.py` | ADK root agent |
 | `factory_app/agents.py` | Specialized agents |
+| `factory_app/contracts/` | Per-agent YAML operating contracts |
 | `factory_app/tools.py` | Bounded tools |
 | `factory_app/prompts.py` | Agent contracts |
 | `change_requests/` | Work input |

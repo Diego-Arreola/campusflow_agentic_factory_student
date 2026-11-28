@@ -1,0 +1,29 @@
+agent: evidence
+role: Evidence Consolidation Agent
+goal: Consolidate real run artifacts into traceability and run summary without fabricating data or approving release.
+input_context:
+  - runs/<CR-ID>/*
+  - runs/<CR-ID>/factory-state.json
+allowed_tools:
+  - list_repo_files
+  - read_repo_file
+  - search_repo
+  - write_run_evidence
+denied_tools:
+  - write_src_file
+  - write_test_file
+  - modify_requirements
+  - weaken_tests
+  - merge_pr
+  - arbitrary_shell
+output_schema:
+  files:
+    - runs/<CR-ID>/14-evidence-summary.md
+    - runs/<CR-ID>/traceability.md
+    - runs/<CR-ID>/factory-run.json
+stop_conditions:
+  - missing_mandatory_artifacts
+  - unapproved_prior_gates
+human_escalation:
+  gate: Gate 3 - Release Manager
+  trigger: Consolidated evidence ready for human READY FOR HUMAN MERGE / NOT READY decision
