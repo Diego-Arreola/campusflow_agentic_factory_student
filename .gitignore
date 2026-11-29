@@ -7,5 +7,6 @@ __pycache__/
 artifacts/
 runs/*
 !runs/README.md
+!runs/CR-*
 *.db
 .DS_Store

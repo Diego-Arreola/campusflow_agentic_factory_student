@@ -1,0 +1,45 @@
+"""Canonical names for files written under runs/<CR-ID>/.
+
+Single source of truth for artifact filenames so tools, Skills and
+runs/README.md stay in sync with docs/ARCHITECTURE.md and the agent
+contracts in factory_app/contracts/*.yaml.
+"""
+
+from __future__ import annotations
+
+CHANGE_REQUEST = "00-change-request.md"
+INTAKE_REPORT = "01-intake-report.md"
+IMPLEMENTATION_PLAN = "03-implementation-plan.md"
+CODER_REPORT = "05-coder-report.md"
+VERIFICATION = "07-verification.txt"
+REVIEW_REPORT = "08-review-report.md"
+SECURITY_REPORT = "09-security-report.md"
+HUMAN_REVIEW_DECISIONS = "10-human-review-decisions.md"
+FIX_REPORT = "11-fix-report.md"
+RE_VERIFICATION = "12-re-verification.txt"
+RE_REVIEW_REPORT = "13-re-review.md"
+EVIDENCE_SUMMARY = "14-evidence-summary.md"
+TRACEABILITY = "traceability.md"
+FACTORY_RUN = "factory-run.json"
+FACTORY_STATE = "factory-state.json"
+TOOL_CALL_LOG = "tool-calls.jsonl"
+
+
+def human_gate_decision_filename(gate: str) -> str:
+    """Matches the naming scripts/approve_gate.py already writes."""
+    return f"human-{gate}-decision.json"
+
+
+# Files the Coder is allowed to read from its own run folder, per mode.
+# Reports owned by other agents (06-/08-/09-) are intentionally excluded:
+# the Coder must stay independent from Reviewer/Security/Test Analyst.
+CODER_READABLE_RUN_FILES = frozenset(
+    {
+        CHANGE_REQUEST,
+        IMPLEMENTATION_PLAN,
+        human_gate_decision_filename("plan"),
+        VERIFICATION,
+        RE_VERIFICATION,
+        HUMAN_REVIEW_DECISIONS,
+    }
+)
