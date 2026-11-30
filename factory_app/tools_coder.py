@@ -20,81 +20,25 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-from datetime import datetime, timezone
 from pathlib import Path
 
 from google.adk.tools.tool_context import ToolContext
 
 from . import artifacts, guards
 from .coder_report_validation import validate_coder_report
+from .tools_common import BASE_READABLE_ROOTS, REPO_ROOT
+from .tools_common import deny as _deny
+from .tools_common import load_state as _load_state
+from .tools_common import log_tool_call as _log
+from .tools_common import validate_change_id as _validate_change_id
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-BASE_READABLE_ROOTS = {"docs", "change_requests", "campusflow", "tests"}
 MAX_WRITE_CHARS = 200_000
 MAX_SEARCH_RESULTS = 50
 VALID_MODES = {"implement", "verification_fix", "findings_fix"}
 
-_CHANGE_ID_RE = re.compile(r"^CR-\d{3,}$")
-
 
 def _branch_name(change_id: str) -> str:
     return f"factory/{change_id}"
-
-
-def _log(
-    repo: Path,
-    change_id: str,
-    tool: str,
-    ok: bool,
-    agent: str,
-    session_id: str | None,
-    detail: dict | None = None,
-) -> None:
-    # change_id is only trusted once it matches _CHANGE_ID_RE, so a malicious
-    # value (e.g. "../x") never reaches the filesystem here.
-    if not _CHANGE_ID_RE.match(change_id):
-        return
-    folder = repo / "runs" / change_id
-    folder.mkdir(parents=True, exist_ok=True)
-    entry = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "tool": tool,
-        "ok": ok,
-        "agent": agent,
-        "session_id": session_id,
-        **(detail or {}),
-    }
-    with (folder / artifacts.TOOL_CALL_LOG).open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry) + "\n")
-
-
-def _deny(
-    tool: str,
-    repo: Path,
-    change_id: str,
-    error: str,
-    agent: str,
-    session_id: str | None,
-    detail: dict | None = None,
-) -> dict:
-    _log(repo, change_id, tool, False, agent, session_id, {"error": error, **(detail or {})})
-    return {"ok": False, "denied": True, "error": error}
-
-
-def _validate_change_id(change_id: str) -> str | None:
-    if not isinstance(change_id, str) or not _CHANGE_ID_RE.match(change_id):
-        return "invalid change_id"
-    return None
-
-
-def _load_state(repo: Path, change_id: str) -> dict | None:
-    path = repo / "runs" / change_id / artifacts.FACTORY_STATE
-    if not path.is_file():
-        return None
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return None
 
 
 def _gate_error(repo: Path, change_id: str, mode: str) -> str | None:
