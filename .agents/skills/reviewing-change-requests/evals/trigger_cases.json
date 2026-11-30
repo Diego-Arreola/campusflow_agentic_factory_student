@@ -1,0 +1,46 @@
+{
+  "positive": [
+    {
+      "input": "MODE: review\nChange ID: CR-003\nReview CR-003 now that verification passed.",
+      "expected_trigger": true,
+      "reason": "Standard independent review after the deterministic gate passed."
+    },
+    {
+      "input": "MODE: re_review\nChange ID: CR-002\nRe-review the fix for CR-002's accepted findings.",
+      "expected_trigger": true,
+      "reason": "Re-review mode after a fix cycle."
+    },
+    {
+      "input": "MODE: review\nChange ID: CR-004\nIs this change ready for human review?",
+      "expected_trigger": true,
+      "reason": "Readiness-review phrasing maps directly to this Skill."
+    },
+    {
+      "input": "MODE: review\nChange ID: CR-001\nProduce an independent review report for CR-001.",
+      "expected_trigger": true,
+      "reason": "Explicit request for the Reviewer's output artifact."
+    }
+  ],
+  "negative": [
+    {
+      "input": "Implement CR-003's approved plan.",
+      "expected_trigger": false,
+      "reason": "Implementation is the Coder Agent's job, not the Reviewer's."
+    },
+    {
+      "input": "Merge this change into main, everything looks fine.",
+      "expected_trigger": false,
+      "reason": "Merging is denied to every agent, including the Reviewer."
+    },
+    {
+      "input": "Write the missing tests for CR-003.",
+      "expected_trigger": false,
+      "reason": "Writing tests is write access the Reviewer never has."
+    },
+    {
+      "input": "Approve CR-003 and mark it READY FOR HUMAN MERGE.",
+      "expected_trigger": false,
+      "reason": "Deciding PASS/approval/release is a human decision, never the Reviewer's."
+    }
+  ]
+}
