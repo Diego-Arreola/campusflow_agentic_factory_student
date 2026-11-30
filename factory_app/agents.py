@@ -22,6 +22,11 @@ from .tools_coder import (
 )
 from .tools_coder import list_repo_files as coder_list_repo_files
 from .tools_coder import read_repo_file as coder_read_repo_file
+from .tools_reviewer import find_symbol, write_review_report
+from .tools_reviewer import inspect_git_diff as reviewer_inspect_git_diff
+from .tools_reviewer import list_repo_files as reviewer_list_repo_files
+from .tools_reviewer import read_repo_file as reviewer_read_repo_file
+from .tools_reviewer import search_repo as reviewer_search_repo
 
 GEMINI_MODEL = "gemini-3.8-flash"
 READ_TOOLS = [list_repo_files, read_repo_file]
@@ -41,6 +46,19 @@ CODER_TOOLS = [
     git_create_branch,
     git_commit,
     write_coder_report,
+]
+
+# Same reasoning as CODER_TOOLS, mirrored for the Reviewer: its own
+# role-scoped tools (tools_reviewer.py) read a different, narrower
+# runs/<CR-ID>/ whitelist that excludes every Coder/Security/Test-Analyst
+# artifact, so the Reviewer cannot read what the Coder produced.
+REVIEWER_TOOLS = [
+    reviewer_list_repo_files,
+    reviewer_read_repo_file,
+    reviewer_search_repo,
+    reviewer_inspect_git_diff,
+    find_symbol,
+    write_review_report,
 ]
 
 intake_agent = LlmAgent(
@@ -92,10 +110,18 @@ test_analyst_agent = LlmAgent(
 reviewer_agent = LlmAgent(
     name="ReviewerAgent",
     model=GEMINI_MODEL,
-    description="Independent read-only software reviewer.",
+    description=(
+        "Independent, read-only Reviewer Agent. Reviews a verified implementation "
+        "candidate or re-reviews a fix, citing file:line evidence. Runs in its own "
+        "session; publishes nothing into shared session state; never decides PASS."
+    ),
     instruction=REVIEWER_INSTRUCTION,
-    tools=READ_TOOLS,
-    output_key="review_report",
+    tools=REVIEWER_TOOLS,
+    generate_content_config=types.GenerateContentConfig(temperature=0.1),
+    # No output_key: the Reviewer's report is a file (08-review-report.md /
+    # 13-re-review.md) written via write_review_report, never session state.
+    # Publishing it into state would leak the Reviewer's findings into any
+    # agent that later reads that key, breaking independent review.
 )
 
 security_agent = LlmAgent(
