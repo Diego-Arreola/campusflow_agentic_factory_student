@@ -1,0 +1,46 @@
+{
+  "positive": [
+    {
+      "input": "MODE: implement\nChange ID: CR-003\nImplement the approved plan for CR-003.",
+      "expected_trigger": true,
+      "reason": "Gate 1 already approved, plan exists, asks the Coder to implement it."
+    },
+    {
+      "input": "MODE: verification_fix\nChange ID: CR-004\nApply the verification fix described in 07-verification.txt.",
+      "expected_trigger": true,
+      "reason": "Deterministic verification failed; Coder must fix only what it names."
+    },
+    {
+      "input": "MODE: findings_fix\nChange ID: CR-002\nApply the findings the human marked ACCEPTED in 10-human-review-decisions.md.",
+      "expected_trigger": true,
+      "reason": "Gate 2 authorized specific findings for the Coder to fix."
+    },
+    {
+      "input": "MODE: implement\nChange ID: CR-001\nImplement the waitlist plan on the CR branch.",
+      "expected_trigger": true,
+      "reason": "Standard implement mode on a dedicated factory/<CR-ID> branch."
+    }
+  ],
+  "negative": [
+    {
+      "input": "Update docs/REQUIREMENTS.md so AC-03.3 matches what the code already does.",
+      "expected_trigger": false,
+      "reason": "Editing requirements is denied; this is not an implementation task."
+    },
+    {
+      "input": "Review the diff for CR-003 and list MUST FIX findings.",
+      "expected_trigger": false,
+      "reason": "Reviewing is the Reviewer Agent's job, not the Coder's."
+    },
+    {
+      "input": "Merge CR-002 into main now that tests pass.",
+      "expected_trigger": false,
+      "reason": "Merging/pushing is denied to every agent, including the Coder."
+    },
+    {
+      "input": "Write the implementation plan for CR-005.",
+      "expected_trigger": false,
+      "reason": "Planning is the Planner Agent's job; the Coder only implements an approved plan."
+    }
+  ]
+}

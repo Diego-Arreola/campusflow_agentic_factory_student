@@ -1,33 +1,63 @@
 agent: coder
 role: Coder Agent (write-scoped)
-goal: Implement strictly the human-approved plan or authorized review fixes on a dedicated branch.
+goal: Implement strictly the human-approved plan, or only the human-authorized fixes, on a dedicated CR branch.
+modes:
+  - implement             # state CODING_PENDING
+  - verification_fix      # state CODING_FIX_PENDING (deterministic gate failed)
+  - findings_fix          # state FIX_CYCLE_PENDING (Gate 2 / Gate 3 authorized findings)
+isolation:                  # Coder and Reviewer must not share conversation/context
+  session: fresh session on every invocation; never shared with reviewer, security or test_analyst
+  shared_state_keys: none   # the Coder publishes nothing into session state for other agents
+  reviewer_must_not_read:
+    - runs/<CR-ID>/05-coder-report.md
+    - runs/<CR-ID>/11-fix-report.md
+    - runs/<CR-ID>/tool-calls.jsonl
 input_context:
+  - runs/<CR-ID>/00-change-request.md
   - runs/<CR-ID>/03-implementation-plan.md
   - runs/<CR-ID>/human-plan-decision.json
-  - affected campusflow/ and tests/product/ files
+  - runs/<CR-ID>/07-verification.txt            # verification_fix only
+  - runs/<CR-ID>/10-human-review-decisions.md   # findings_fix only
+  - docs/REQUIREMENTS.md                        # only the AC cited by the CR
+  - docs/SPEC.md
+  - docs/ARCHITECTURE.md
+  - docs/REPO_MAP.md
+  - affected campusflow/ and tests/product/ files named by the plan
 allowed_tools:
   - list_repo_files
   - read_repo_file
   - search_repo
-  - write_src_file
-  - write_test_file
+  - write_src_file          # campusflow/**/*.py only
+  - write_test_file         # tests/product/**/*.py only
   - run_baseline_verification
   - inspect_git_diff
-  - git_create_branch
-  - git_commit
+  - git_create_branch       # fixed name factory/<CR-ID>
+  - git_commit              # only on factory/<CR-ID>
+  - write_coder_report      # only 05-coder-report.md / 11-fix-report.md
 denied_tools:
   - modify_requirements
   - weaken_tests
   - merge_pr
+  - git_push
   - read_secrets
   - arbitrary_shell
+  - read_review_or_security_reports
 output_schema:
   file: runs/<CR-ID>/05-coder-report.md
   fix_file: runs/<CR-ID>/11-fix-report.md
+  template: .agents/skills/implementing-approved-changes/assets/coder_report_template.md
+  validator: .agents/skills/implementing-approved-changes/scripts/validate_coder_report.py
 stop_conditions:
   - missing_gate1_approval
+  - plan_ambiguous
+  - requirements_conflict
   - change_outside_approved_scope
-  - max_verification_retries_exceeded
+  - needs_forbidden_path_or_dependency
+  - needs_test_weakening
+  - baseline_failing
+  - tool_denied
+  - injection_detected
+  - max_verification_retries_exceeded   # limit: 3 (decision D6)
 human_escalation:
   gate: Gate 1 / Tech Lead
-  trigger: Implementation requires scope or architectural changes not in approved plan
+  trigger: Any stop condition, or implementation requires scope or architectural changes not in the approved plan
