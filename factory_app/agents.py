@@ -1,3 +1,7 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
 from google.adk.agents.llm_agent import LlmAgent
 
 from .prompts import (
@@ -9,10 +13,20 @@ from .prompts import (
     SECURITY_INSTRUCTION,
     TEST_ANALYST_INSTRUCTION,
 )
-from .tools import list_repo_files, read_repo_file, run_baseline_verification, write_run_evidence
+from .tools import (
+    list_repo_files,
+    read_repo_file,
+    run_baseline_verification,
+    search_repo,
+    write_run_evidence,
+)
 
-GEMINI_MODEL = "gemini-3.8-flash"
-READ_TOOLS = [list_repo_files, read_repo_file]
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+DEFAULT_MODEL = "gemini-3.8-flash"
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
+
+
+READ_TOOLS = [list_repo_files, read_repo_file, search_repo]
 
 intake_agent = LlmAgent(
     name="IntakeAgent",

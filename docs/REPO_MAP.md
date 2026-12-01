@@ -15,3 +15,4 @@
 | `scripts/` | Deterministic run/gate helpers |
 | `tests/` | Product, factory and eval tests |
 | `runs/` | Generated evidence |
+| `factory_app/orchestrator.py` | State-machine factory orchestrator |

@@ -9,3 +9,5 @@ runs/*
 !runs/README.md
 *.db
 .DS_Store
+.idea
+
