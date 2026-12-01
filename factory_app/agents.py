@@ -1,3 +1,7 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
 from google.adk.agents.llm_agent import LlmAgent
 from google.genai import types
 
@@ -10,21 +14,31 @@ from .prompts import (
     SECURITY_INSTRUCTION,
     TEST_ANALYST_INSTRUCTION,
 )
-from .tools import list_repo_files, read_repo_file, run_baseline_verification, write_run_evidence
+from .tools import (
+    list_repo_files,
+    read_repo_file,
+    run_baseline_verification,
+    search_repo,
+    write_run_evidence,
+)
 from .tools_coder import (
     git_commit,
     git_create_branch,
     inspect_git_diff,
-    search_repo,
     write_coder_report,
     write_src_file,
     write_test_file,
 )
 from .tools_coder import list_repo_files as coder_list_repo_files
 from .tools_coder import read_repo_file as coder_read_repo_file
+from .tools_coder import search_repo as coder_search_repo
 
-GEMINI_MODEL = "gemini-3.8-flash"
-READ_TOOLS = [list_repo_files, read_repo_file]
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+DEFAULT_MODEL = "gemini-3.8-flash"
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
+
+
+READ_TOOLS = [list_repo_files, read_repo_file, search_repo]
 
 # The Coder gets its own role-scoped read tools (tools_coder.py), not the
 # shared READ_TOOLS: the shared read_repo_file/list_repo_files can read all of
@@ -33,7 +47,7 @@ READ_TOOLS = [list_repo_files, read_repo_file]
 CODER_TOOLS = [
     coder_list_repo_files,
     coder_read_repo_file,
-    search_repo,
+    coder_search_repo,
     write_src_file,
     write_test_file,
     run_baseline_verification,

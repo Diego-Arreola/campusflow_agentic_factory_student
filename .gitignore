@@ -10,3 +10,5 @@ runs/*
 !runs/CR-*
 *.db
 .DS_Store
+.idea
+

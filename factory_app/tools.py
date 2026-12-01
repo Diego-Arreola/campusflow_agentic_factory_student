@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -10,7 +11,7 @@ READABLE_ROOTS = {"docs", "change_requests", "campusflow", "tests", "runs"}
 def _safe_repo_path(relative_path: str) -> Path:
     candidate = (REPO_ROOT / relative_path).resolve()
     if REPO_ROOT not in candidate.parents and candidate != REPO_ROOT:
-        raise ValueError("path escapes repository")
+        return None
     return candidate
 
 
@@ -22,6 +23,8 @@ def list_repo_files(prefix: str = "") -> dict:
         if top not in READABLE_ROOTS:
             return {"ok": False, "error": f"read not allowed under {top!r}"}
         root = _safe_repo_path(prefix)
+        if root is None:
+            return {"ok": False, "error": "path escapes repository"}
     else:
         root = REPO_ROOT
     if not root.exists():
@@ -42,6 +45,8 @@ def list_repo_files(prefix: str = "") -> dict:
 def read_repo_file(relative_path: str) -> dict:
     """Read UTF-8 text from an allowlisted repository area."""
     path = _safe_repo_path(relative_path)
+    if path is None:
+        return {"ok": False, "error": "path escapes repository"}
     rel = path.relative_to(REPO_ROOT)
     if not rel.parts or rel.parts[0] not in READABLE_ROOTS:
         return {"ok": False, "error": "read not allowed for this path"}
@@ -54,12 +59,63 @@ def read_repo_file(relative_path: str) -> dict:
         text = text[:40_000] + "\n...[TRUNCATED]..."
     return {"ok": True, "path": str(rel), "content": text}
 
+def search_repo(query: str, prefix: str = "") -> dict:
+    needle = query.strip().lower()
+    if not needle:
+        return {"ok": False, "error": "query must not be empty"}
+    prefix = prefix.strip().strip("/")
+    if prefix:
+        top = prefix.split("/", 1)[0]
+        if top not in READABLE_ROOTS:
+            return {"ok": False, "error": f"search not allowed under {top!r}"}
+        root = _safe_repo_path(prefix)
+        if root is None:
+            return {"ok": False, "error": "path escapes repository"}
+    else:
+        root = REPO_ROOT
+    if not root.exists():
+        return {"ok": False, "error": "path does not exist"}
+
+    binary_suffixes = {".db", ".png", ".jpg", ".jpeg", ".zip", ".pdf", ".pyc"}
+    matches: list[dict[str, object]] = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.suffix.lower() in binary_suffixes:
+            continue
+        rel = path.relative_to(REPO_ROOT)
+        if not prefix and rel.parts[0] not in READABLE_ROOTS:
+            continue
+        if any(part.startswith(".") or part == "__pycache__" for part in rel.parts):
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except UnicodeDecodeError:
+            continue
+        for lineno, line in enumerate(lines, start=1):
+            if needle in line.lower():
+                matches.append({
+                    "path": str(rel),
+                    "line": lineno,
+                    "text": line.strip()[:200],
+                })
+                if len(matches) >= 50:
+                    return {"ok": True, "truncated": True, "matches": matches}
+    return {"ok": True, "truncated": False, "matches": matches}
+
 
 def run_baseline_verification() -> dict:
     """Run an allowlisted deterministic baseline. No arbitrary shell input."""
     commands = [
-        ["python", "-m", "pytest", "-q"],
-        ["python", "-m", "ruff", "check", "campusflow", "tests", "factory_app", "scripts"],
+        [sys.executable, "-m", "pytest", "-q"],
+        [
+            sys.executable,
+            "-m",
+            "ruff",
+            "check",
+            "campusflow",
+            "tests",
+            "factory_app",
+            "scripts",
+        ],
     ]
     results = []
     all_ok = True
