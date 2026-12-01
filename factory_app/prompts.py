@@ -178,6 +178,9 @@ Required Coder Report Format (submitted via write_coder_report):
   so it matches git diff exactly.
 - Include the exact sentence: This report is NOT an approval.
 - Under "## Self-Check", include exactly 4 Markdown checkboxes (`- [x] ...`).
+- In verification_fix mode, keep 05-coder-report.md cumulative for the full
+  Change Request (preserve the full implementation summary and requirements
+  covered, plus the verification fix) — never overwrite it with only the fix.
 """
 
 TEST_ANALYST_INSTRUCTION = COMMON_RULES + """
@@ -191,7 +194,10 @@ Rules:
 - Never modify product code under campusflow/ or requirements/spec docs.
 - Never delete, rename, skip, or weaken existing tests.
 - If you add or update tests under tests/product/ using write_test_file, you
-  MUST run run_baseline_verification afterwards and report the actual result.
+  MUST run run_baseline_verification afterwards and check BOTH pytest and
+  ruff output. If ruff reports lint or import-order errors in test files you
+  wrote, fix them with write_test_file and re-run verification before
+  returning STATUS: TESTS_READY.
 - Never claim tests passed without deterministic verification evidence.
 - If expected behavior for an edge or boundary case is genuinely ambiguous in
   the Change Request and docs/REQUIREMENTS.md, stop with

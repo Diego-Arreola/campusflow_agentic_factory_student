@@ -354,20 +354,32 @@ def _run_coder(change_id: str, mode: str) -> str:
             "call git_commit, and submit the report via write_coder_report."
         )
     else:
-        report_missing = not (run_dir / artifacts.CODER_REPORT).is_file()
-        missing_note = (
-            " Also note that 05-coder-report.md is currently missing and MUST be "
-            "submitted via write_coder_report."
-            if report_missing
+        report_path = run_dir / artifacts.CODER_REPORT
+        prior_report = (
+            report_path.read_text(encoding="utf-8").strip()
+            if report_path.is_file()
             else ""
         )
+        if prior_report:
+            report_note = (
+                " Your updated 05-coder-report.md MUST be cumulative: preserve the "
+                "overall Change Request summary, all Requirements Covered, and the "
+                "implementation plan from your prior report, and add the verification "
+                "fix details.\n\n"
+                f"Prior 05-coder-report.md:\n{prior_report}"
+            )
+        else:
+            report_note = (
+                " Note that 05-coder-report.md is currently missing and MUST be "
+                "submitted via write_coder_report covering the full Change Request "
+                "implementation plus this verification fix."
+            )
         task_note = (
             f"Read runs/{change_id}/{artifacts.VERIFICATION} and fix ONLY the "
             "verification failures reported there without expanding scope or weakening "
             "tests. Re-run run_baseline_verification, call git_commit if files changed, "
-            f"and submit the updated report via write_coder_report.{missing_note}"
+            f"and submit the updated cumulative report via write_coder_report.{report_note}"
         )
-
     prompt = (
         f"MODE: {mode}\n"
         f"CHANGE_ID: {change_id}\n"
