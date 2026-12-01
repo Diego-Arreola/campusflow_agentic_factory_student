@@ -55,16 +55,26 @@ def _files_changed_paths(content: str) -> set[str]:
 
 
 def _real_changed_paths(repo: Path, base_commit: str) -> set[str]:
-    completed = subprocess.run(
+    diff = subprocess.run(
         ["git", "diff", "--name-only", base_commit, "--", "campusflow", "tests"],
         cwd=repo,
         text=True,
         capture_output=True,
         check=False,
     )
-    return {
-        line.strip().replace("\\", "/") for line in completed.stdout.splitlines() if line.strip()
-    }
+    untracked = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard", "--", "campusflow", "tests"],
+        cwd=repo,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    paths: set[str] = set()
+    for output in (diff.stdout, untracked.stdout):
+        for line in output.splitlines():
+            if line.strip():
+                paths.add(line.strip().replace("\\", "/"))
+    return paths
 
 
 def validate_coder_report(

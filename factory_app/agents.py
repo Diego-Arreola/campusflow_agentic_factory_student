@@ -97,9 +97,12 @@ coder_agent = LlmAgent(
 test_analyst_agent = LlmAgent(
     name="TestAnalystAgent",
     model=GEMINI_MODEL,
-    description="Finds test gaps and interprets deterministic verification evidence.",
+    description=(
+        "Finds test gaps and adds authorized tests under tests/product/ "
+        "without modifying product code."
+    ),
     instruction=TEST_ANALYST_INSTRUCTION,
-    tools=[*READ_TOOLS, run_baseline_verification],
+    tools=[*READ_TOOLS, write_test_file, run_baseline_verification, inspect_git_diff],
     output_key="test_analysis",
 )
 

@@ -104,7 +104,10 @@ def _gate_error(repo: Path, change_id: str, mode: str) -> str | None:
     if state is None:
         return "missing_gate1_approval"
     gates = state.get("human_gates", {})
-    if gates.get("requirements") != "APPROVED" or gates.get("plan") != "APPROVED":
+    if (
+        gates.get("requirements") not in {"APPROVED", "MODIFIED", "NOT_REQUIRED"}
+        or gates.get("plan") not in {"APPROVED", "MODIFIED"}
+    ):
         return "missing_gate1_approval"
     if mode == "findings_fix":
         if gates.get("review") not in {"APPROVED", "MODIFIED"}:
@@ -533,7 +536,12 @@ def git_create_branch_impl(
     status = subprocess.run(
         ["git", "status", "--porcelain"], cwd=repo, text=True, capture_output=True, check=False
     )
-    if status.stdout.strip():
+    dirty_non_run = [
+        line
+        for line in status.stdout.splitlines()
+        if line.strip() and not line[3:].strip().replace("\\", "/").startswith("runs/")
+    ]
+    if dirty_non_run:
         return _deny(
             "git_create_branch", repo, change_id, "working tree not clean", agent, session_id
         )
