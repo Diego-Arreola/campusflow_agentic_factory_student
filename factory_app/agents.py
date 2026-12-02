@@ -21,7 +21,6 @@ from .tools import (
     search_repo,
     write_run_evidence,
 )
-
 from .tools_coder import (
     git_commit,
     git_create_branch,
