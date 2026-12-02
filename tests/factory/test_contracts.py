@@ -11,6 +11,15 @@ from factory_app.agents import (
     security_agent,
     test_analyst_agent,
 )
+from factory_app.prompts import (
+    CODER_INSTRUCTION,
+    EVIDENCE_INSTRUCTION,
+    INTAKE_INSTRUCTION,
+    PLANNER_INSTRUCTION,
+    REVIEWER_INSTRUCTION,
+    SECURITY_INSTRUCTION,
+    TEST_ANALYST_INSTRUCTION,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACTS_DIR = ROOT / "factory_app" / "contracts"
@@ -39,6 +48,15 @@ AGENT_REGISTRY = {
 
 READ_ONLY_AGENTS = {"intake", "planner", "reviewer", "security"}
 WRITE_TOOLS = {"write_src_file", "write_test_file", "git_commit"}
+AGENT_PROMPTS = {
+    "intake": INTAKE_INSTRUCTION,
+    "planner": PLANNER_INSTRUCTION,
+    "coder": CODER_INSTRUCTION,
+    "test_analyst": TEST_ANALYST_INSTRUCTION,
+    "reviewer": REVIEWER_INSTRUCTION,
+    "security": SECURITY_INSTRUCTION,
+    "evidence": EVIDENCE_INSTRUCTION,
+}
 
 def _load_contract(agent_id: str) -> dict:
     path = CONTRACTS_DIR / f"{agent_id}.yaml"
@@ -82,6 +100,43 @@ def test_all_agent_yaml_contracts_have_required_fields():
         assert contract["agent"] == agent_id
         for key in ("input_context", "allowed_tools", "denied_tools", "stop_conditions"):
             assert contract[key], f"{agent_id}.yaml field {key!r} must not be empty"
+
+
+def test_all_agent_prompts_follow_the_shared_structure():
+    required_fields = {
+        "agent",
+        "role",
+        "goal",
+        "context",
+        "allow",
+        "deny",
+        "output",
+        "stop_conditions",
+        "human_escalation_conditions",
+    }
+    optional_fields = {"workflow"}
+    for agent_id, prompt in AGENT_PROMPTS.items():
+        prompt_contract = yaml.safe_load(prompt)
+        assert isinstance(prompt_contract, dict)
+        assert required_fields <= set(prompt_contract)
+        assert set(prompt_contract) <= required_fields | optional_fields
+        assert prompt_contract["agent"] == agent_id
+        assert prompt_contract["role"]
+        assert prompt_contract["goal"]
+        assert prompt_contract["context"]
+        assert prompt_contract["allow"]
+        assert prompt_contract["deny"]
+        assert prompt_contract["output"]
+        assert prompt_contract["stop_conditions"]
+        assert prompt_contract["human_escalation_conditions"]
+        assert set(prompt_contract["allow"]) == set(
+            _load_contract(agent_id)["allowed_tools"]
+        )
+        assert set(_load_contract(agent_id)["denied_tools"]) <= set(
+            prompt_contract["deny"]
+        )
+        if "workflow" in prompt_contract:
+            assert all(isinstance(step, str) for step in prompt_contract["workflow"])
 
 
 def test_contract_allow_and_deny_lists_do_not_overlap():
