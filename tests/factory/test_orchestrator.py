@@ -560,17 +560,29 @@ def test_gate2_modified_runs_fix_cycle_re_review_and_reaches_gate3(
     monkeypatch.setattr(orchestrator, "_run_security", fake_security)
     monkeypatch.setattr(orchestrator, "_run_evidence", fake_evidence)
 
-    final_state = orchestrator.advance_run("CR-001")
-    assert final_state["status"] == "AWAITING_RELEASE_DECISION"
-    assert final_state["review"] == "RE_REVIEWED"
-    assert final_state["security"] == "RE_REVIEWED"
+    paused_state = orchestrator.advance_run("CR-001")
+    assert paused_state["status"] == "AWAITING_REVIEW_DECISIONS"
+    assert paused_state["human_gates"]["review"] == "PENDING"
+    assert paused_state["review"] == "RE_REVIEWED"
+    assert paused_state["security"] == "RE_REVIEWED"
     assert calls == [
         "coder:findings_fix",
         f"verify:{artifacts.RE_VERIFICATION}",
         "reviewer:re_review",
         "security:re_review",
-        "evidence",
     ]
+
+    # Human verifies re-review and approves Gate 2 -> Evidence -> Gate 3
+    paused_state["human_gates"]["review"] = "APPROVED"
+    (run_dir / artifacts.FACTORY_STATE).write_text(
+        json.dumps(paused_state, indent=2), encoding="utf-8"
+    )
+    _write_gate_decision(tmp_path, "CR-001", "review", "APPROVED")
+
+    final_state = orchestrator.advance_run("CR-001")
+    assert final_state["status"] == "AWAITING_RELEASE_DECISION"
+    assert final_state["human_gates"]["release"] == "PENDING"
+    assert calls[-1] == "evidence"
 
 
 def test_evidence_pending_escalates_when_mandatory_artifacts_missing(

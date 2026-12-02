@@ -572,7 +572,16 @@ def _check_evidence_prerequisites(change_id: str, state: dict) -> list[str]:
             errors.append(f"missing_gate_decision:{decision_file.name}")
 
     required = list(MANDATORY_BASE_ARTIFACTS)
-    if gates.get("review") == "MODIFIED" or gates.get("release") == "MODIFIED":
+    fix_occurred = (
+            state.get("review") == "RE_REVIEWED"
+            or gates.get("review") == "MODIFIED"
+            or gates.get("release") == "MODIFIED"
+            or any(
+        entry.get("to") == "FIX_CYCLE_PENDING"
+        for entry in state.get("history", [])
+    )
+    )
+    if fix_occurred:
         required.extend(MANDATORY_FIX_ARTIFACTS)
     for name in required:
         if not (run_dir / name).is_file():
@@ -875,8 +884,9 @@ def advance_run(change_id: str) -> dict:
             state = _save_state(
                 change_id,
                 state,
-                "EVIDENCE_PENDING",
-                "Independent re-review and security re-check completed",
+                "AWAITING_REVIEW_DECISIONS",
+                "Independent re-review and security re-check completed; "
+                "awaiting final Gate 2 confirmation",
             )
             continue
 

@@ -9,7 +9,9 @@ every call to runs/<CR-ID>/tool-calls.jsonl, and writes only a validated
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -425,6 +427,19 @@ def inspect_git_diff(tool_context: ToolContext, path: str = "") -> dict:
 
 # --- run_security_scanners -------------------------------------------------
 
+# --- run_security_scanners -------------------------------------------------
+
+SEMGREP_RULES_REL = Path("factory_app") / "security_rules" / "semgrep.yml"
+
+
+def _to_wsl_path(path: Path) -> str:
+    resolved = path.resolve()
+    drive = resolved.drive.rstrip(":").lower()
+    if drive:
+        tail = resolved.as_posix().split(":/", 1)[1]
+        return f"/mnt/{drive}/{tail}"
+    return resolved.as_posix()
+
 
 def _run_ruff_sast(repo: Path) -> dict:
     completed = subprocess.run(
@@ -473,6 +488,73 @@ def _run_ruff_sast(repo: Path) -> dict:
     return {"ok": True, "tool": "ruff --select S (flake8-bandit)", "findings": findings}
 
 
+def _run_semgrep_sast(repo: Path) -> dict:
+    rules_path = repo / SEMGREP_RULES_REL
+    if not rules_path.is_file():
+        rules_path = REPO_ROOT / SEMGREP_RULES_REL
+    if not rules_path.is_file():
+        return {"ok": False, "error": "missing semgrep rules file", "findings": []}
+
+    if os.name == "nt":
+        wsl_repo = _to_wsl_path(repo)
+        wsl_rules = _to_wsl_path(rules_path)
+        cmd = [
+            "wsl",
+            "bash",
+            "-lc",
+            (
+                'export PATH="$HOME/.local/bin:$PATH"; '
+                f'cd "{wsl_repo}" && semgrep scan --config "{wsl_rules}" '
+                "--json --metrics=off --quiet campusflow"
+            ),
+        ]
+    else:
+        exe = shutil.which("semgrep")
+        if not exe:
+            return {"ok": False, "error": "semgrep executable not found", "findings": []}
+        cmd = [
+            exe,
+            "scan",
+            "--config",
+            str(rules_path),
+            "--json",
+            "--metrics=off",
+            "--quiet",
+            "campusflow",
+        ]
+
+    completed = subprocess.run(
+        cmd,
+        cwd=repo,
+        text=True,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+    if completed.returncode not in (0, 1):
+        return {
+            "ok": False,
+            "error": completed.stderr.strip() or f"semgrep exited with {completed.returncode}",
+            "findings": [],
+        }
+    raw = completed.stdout.strip()
+    try:
+        payload = json.loads(raw) if raw else {}
+    except json.JSONDecodeError as exc:
+        return {"ok": False, "error": f"invalid semgrep JSON output: {exc}", "findings": []}
+
+    findings = []
+    for item in payload.get("results", []):
+        findings.append({
+            "rule": item.get("check_id"),
+            "file": str(item.get("path", "")).replace("\\", "/"),
+            "line": item.get("start", {}).get("line"),
+            "severity": item.get("extra", {}).get("severity"),
+            "message": item.get("extra", {}).get("message"),
+        })
+    return {"ok": True, "tool": "semgrep", "findings": findings}
+
+
 def _scan_secrets_and_unsafe_code(repo: Path) -> dict:
     secret_hits: list[dict[str, object]] = []
     unsafe_hits: list[dict[str, object]] = []
@@ -501,14 +583,14 @@ def _scan_secrets_and_unsafe_code(repo: Path) -> dict:
     }
 
 
-def _scan_dependencies(repo: Path, base_commit: str | None) -> dict:
+def _run_pip_audit_sca(repo: Path, base_commit: str | None) -> dict:
     pyproject = repo / "pyproject.toml"
-    findings: list[str] = []
+    manifest_findings: list[str] = []
     pyproject_changed = False
     if pyproject.is_file():
         text = pyproject.read_text(encoding="utf-8")
         if "http://" in text or "git+http://" in text:
-            findings.append("insecure plain HTTP dependency URL found in pyproject.toml")
+            manifest_findings.append("insecure plain HTTP dependency URL found in pyproject.toml")
     if base_commit:
         diff = subprocess.run(
             ["git", "diff", "--name-only", base_commit, "--", "pyproject.toml", "uv.lock"],
@@ -518,11 +600,48 @@ def _scan_dependencies(repo: Path, base_commit: str | None) -> dict:
             check=False,
         )
         pyproject_changed = bool(diff.stdout.strip())
+
+    completed = subprocess.run(
+        [sys.executable, "-m", "pip_audit", "--format", "json", "--progress-spinner", "off"],
+        cwd=repo,
+        text=True,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+    if completed.returncode not in (0, 1):
+        return {
+            "ok": False,
+            "error": completed.stderr.strip() or f"pip-audit exited with {completed.returncode}",
+            "findings": manifest_findings,
+            "vulnerabilities": [],
+        }
+    raw = completed.stdout.strip()
+    try:
+        payload = json.loads(raw) if raw else {}
+    except json.JSONDecodeError as exc:
+        return {
+            "ok": False,
+            "error": f"invalid pip-audit JSON output: {exc}",
+            "findings": manifest_findings,
+            "vulnerabilities": [],
+        }
+
+    vulns: list[dict[str, object]] = []
+    for dep in payload.get("dependencies", []):
+        for vuln in dep.get("vulns", []):
+            vulns.append({
+                "package": dep.get("name"),
+                "version": dep.get("version"),
+                "id": vuln.get("id"),
+                "fix_versions": vuln.get("fix_versions", []),
+            })
     return {
         "ok": True,
-        "tool": "static pyproject.toml dependency manifest check",
+        "tool": "pip-audit + pyproject.toml manifest check",
         "dependency_files_changed": pyproject_changed,
-        "findings": findings,
+        "findings": manifest_findings,
+        "vulnerabilities": vulns,
     }
 
 
@@ -552,20 +671,42 @@ def run_security_scanners_impl(
             session_id,
         )
 
+    semgrep = _run_semgrep_sast(repo)
+    if not semgrep["ok"]:
+        return _deny(
+            "run_security_scanners",
+            repo,
+            change_id,
+            f"scanner_execution_failed: {semgrep['error']}",
+            agent,
+            session_id,
+        )
+
     patterns = _scan_secrets_and_unsafe_code(repo)
     state = _load_state(repo, change_id) or {}
-    sca = _scan_dependencies(repo, state.get("base_commit"))
+    sca = _run_pip_audit_sca(repo, state.get("base_commit"))
+    if not sca["ok"]:
+        return _deny(
+            "run_security_scanners",
+            repo,
+            change_id,
+            f"scanner_execution_failed: {sca['error']}",
+            agent,
+            session_id,
+        )
 
     summary = {
         "sast_count": len(sast["findings"]),
+        "semgrep_count": len(semgrep["findings"]),
         "secret_count": len(patterns["secret_findings"]),
         "unsafe_code_count": len(patterns["unsafe_code_findings"]),
-        "sca_count": len(sca["findings"]),
+        "sca_count": len(sca["findings"]) + len(sca["vulnerabilities"]),
     }
     _log(repo, change_id, "run_security_scanners", True, agent, session_id, summary)
     return {
         "ok": True,
         "sast": sast,
+        "semgrep": semgrep,
         "secrets_and_patterns": patterns,
         "sca": sca,
         "summary": summary,
@@ -573,7 +714,7 @@ def run_security_scanners_impl(
 
 
 def run_security_scanners(tool_context: ToolContext) -> dict:
-    """Run deterministic SAST, secrets/unsafe-pattern, and dependency manifest checks."""
+    """Run deterministic Semgrep, Ruff SAST, secrets/unsafe-pattern, and pip-audit SCA checks."""
     state = tool_context.state
     return run_security_scanners_impl(
         change_id=state.get("change_id", ""),
@@ -581,7 +722,6 @@ def run_security_scanners(tool_context: ToolContext) -> dict:
         agent=tool_context.agent_name,
         session_id=tool_context.session.id,
     )
-
 
 # --- write_security_report -------------------------------------------------
 

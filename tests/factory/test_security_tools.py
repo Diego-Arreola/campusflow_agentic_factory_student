@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 import json
 import subprocess
 from pathlib import Path
@@ -174,7 +175,7 @@ def test_security_blocks_scanners_diff_and_write_without_verification_pass(
 
 
 def test_security_scanners_detect_sast_secrets_unsafe_code_and_sca(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _setup_run(tmp_path, verification_status="PASS")
     (tmp_path / "campusflow").mkdir(exist_ok=True)
@@ -188,9 +189,25 @@ def test_security_scanners_detect_sast_secrets_unsafe_code_and_sca(
         "    return eval(raw)\n",
         encoding="utf-8",
     )
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\ndependencies = ["pkg @ http://insecure.local/pkg.whl"]\n',
-        encoding="utf-8",
+    monkeypatch.setattr(
+        tools_security,
+        "_run_semgrep_sast",
+        lambda repo: {
+            "ok": True,
+            "tool": "semgrep",
+            "findings": [{"rule": "campusflow-subprocess-shell-true", "file": "campusflow/vuln.py"}],
+        },
+    )
+    monkeypatch.setattr(
+        tools_security,
+        "_run_pip_audit_sca",
+        lambda repo, base: {
+            "ok": True,
+            "tool": "pip-audit",
+            "dependency_files_changed": False,
+            "findings": ["insecure plain HTTP dependency URL found in pyproject.toml"],
+            "vulnerabilities": [],
+        },
     )
 
     result = tools_security.run_security_scanners_impl(
@@ -198,19 +215,37 @@ def test_security_scanners_detect_sast_secrets_unsafe_code_and_sca(
     )
     assert result["ok"] is True
     assert result["summary"]["sast_count"] >= 1
+    assert result["summary"]["semgrep_count"] == 1
     assert result["summary"]["secret_count"] >= 1
     assert result["summary"]["unsafe_code_count"] >= 2
     assert result["summary"]["sca_count"] == 1
 
 
-def test_security_scanners_clean_code_returns_zero_findings(tmp_path: Path) -> None:
+def test_security_scanners_clean_code_returns_zero_findings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _setup_run(tmp_path, verification_status="PASS")
     (tmp_path / "campusflow").mkdir(exist_ok=True)
     (tmp_path / "campusflow" / "clean.py").write_text(
         "def add(a: int, b: int) -> int:\n    return a + b\n",
         encoding="utf-8",
     )
-    (tmp_path / "pyproject.toml").write_text('[project]\nname = "clean"\n', encoding="utf-8")
+    monkeypatch.setattr(
+        tools_security,
+        "_run_semgrep_sast",
+        lambda repo: {"ok": True, "tool": "semgrep", "findings": []},
+    )
+    monkeypatch.setattr(
+        tools_security,
+        "_run_pip_audit_sca",
+        lambda repo, base: {
+            "ok": True,
+            "tool": "pip-audit",
+            "dependency_files_changed": False,
+            "findings": [],
+            "vulnerabilities": [],
+        },
+    )
 
     result = tools_security.run_security_scanners_impl(
         change_id="CR-001", mode="review", repo=tmp_path
@@ -218,11 +253,11 @@ def test_security_scanners_clean_code_returns_zero_findings(tmp_path: Path) -> N
     assert result["ok"] is True
     assert result["summary"] == {
         "sast_count": 0,
+        "semgrep_count": 0,
         "secret_count": 0,
         "unsafe_code_count": 0,
         "sca_count": 0,
     }
-
 
 def test_security_inspect_git_diff_uses_base_commit_and_blocks_outside_scope(
     tmp_path: Path,

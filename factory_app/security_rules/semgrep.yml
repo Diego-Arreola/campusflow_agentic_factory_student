@@ -1,0 +1,30 @@
+rules:
+  - id: campusflow-sql-fstring
+    languages: [python]
+    severity: ERROR
+    message: Possible SQL injection using f-string inside execute(). Use parameterized queries.
+    pattern-either:
+      - pattern: $CONN.execute(f"...", ...)
+      - pattern: $CONN.executescript(f"...", ...)
+
+  - id: campusflow-subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: subprocess called with shell=True enables command injection.
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+
+  - id: campusflow-dynamic-eval-exec
+    languages: [python]
+    severity: ERROR
+    message: Dynamic eval() or exec() is forbidden in product code.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  - id: campusflow-unsafe-pickle
+    languages: [python]
+    severity: ERROR
+    message: Untrusted pickle deserialization allows arbitrary code execution.
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
