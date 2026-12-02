@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from factory_app import artifacts, orchestrator, tools_coder
+from factory_app import artifacts, orchestrator, tools, tools_coder
 
 
 def _write_state(
@@ -16,6 +16,8 @@ def _write_state(
     status: str,
     requirements: str = "PENDING",
     plan: str = "PENDING",
+    review: str = "PENDING",
+    release: str = "PENDING",
     iterations: int = 0,
 ) -> Path:
     run_dir = repo / "runs" / change_id
@@ -26,8 +28,8 @@ def _write_state(
         "human_gates": {
             "requirements": requirements,
             "plan": plan,
-            "review": "PENDING",
-            "release": "PENDING",
+            "review": review,
+            "release": release,
         },
         "verification": "NOT_RUN",
         "review": "NOT_RUN",
@@ -149,15 +151,20 @@ def test_gate1_approved_advances_through_coder_and_test_analyst_to_review_pendin
     def fake_verify(
         change_id: str, filename: str = artifacts.VERIFICATION
     ) -> tuple[bool, str]:
+        (tmp_path / "runs" / change_id / filename).write_text(
+            "VERIFY_REPO: PASS\n", encoding="utf-8"
+        )
         return True, "VERIFY_REPO: PASS"
 
     monkeypatch.setattr(orchestrator, "_ensure_factory_branch", lambda cid, st: st)
     monkeypatch.setattr(orchestrator, "_run_coder", fake_coder)
     monkeypatch.setattr(orchestrator, "_run_verification", fake_verify)
     monkeypatch.setattr(orchestrator, "_run_test_analyst", lambda cid: "TESTS_READY")
+    monkeypatch.setattr(orchestrator, "_run_reviewer", lambda cid, mode: True)
+    monkeypatch.setattr(orchestrator, "_run_security", lambda cid, mode: True)
 
     final_state = orchestrator.advance_run("CR-001")
-    assert final_state["status"] == "REVIEW_PENDING"
+    assert final_state["status"] == "AWAITING_REVIEW_DECISIONS"
     assert final_state["verification"] == "PASS"
     assert final_state["human_gates"]["requirements"] == "NOT_REQUIRED"
     assert coder_modes == ["implement"]
@@ -223,15 +230,20 @@ def test_missing_coder_report_triggers_fix_loop_even_if_verification_passes(
     def fake_verify(
         change_id: str, filename: str = artifacts.VERIFICATION
     ) -> tuple[bool, str]:
+        (tmp_path / "runs" / change_id / filename).write_text(
+            "VERIFY_REPO: PASS\n", encoding="utf-8"
+        )
         return True, "VERIFY_REPO: PASS"
 
     monkeypatch.setattr(orchestrator, "_ensure_factory_branch", lambda cid, st: st)
     monkeypatch.setattr(orchestrator, "_run_coder", fake_coder)
     monkeypatch.setattr(orchestrator, "_run_verification", fake_verify)
     monkeypatch.setattr(orchestrator, "_run_test_analyst", lambda cid: "TESTS_READY")
+    monkeypatch.setattr(orchestrator, "_run_reviewer", lambda cid, mode: True)
+    monkeypatch.setattr(orchestrator, "_run_security", lambda cid, mode: True)
 
     final_state = orchestrator.advance_run("CR-001")
-    assert final_state["status"] == "REVIEW_PENDING"
+    assert final_state["status"] == "AWAITING_REVIEW_DECISIONS"
     assert coder_modes == ["implement", "verification_fix"]
 
 
@@ -260,15 +272,19 @@ def test_test_analyst_failure_returns_to_coder_fix_then_passes(
         change_id: str, filename: str = artifacts.VERIFICATION
     ) -> tuple[bool, str]:
         ok = next(outcomes)
-        return ok, "VERIFY_REPO: PASS" if ok else "VERIFY_REPO: FAIL"
+        text = "VERIFY_REPO: PASS\n" if ok else "VERIFY_REPO: FAIL\n"
+        (tmp_path / "runs" / change_id / filename).write_text(text, encoding="utf-8")
+        return ok, text.strip()
 
     monkeypatch.setattr(orchestrator, "_ensure_factory_branch", lambda cid, st: st)
     monkeypatch.setattr(orchestrator, "_run_coder", fake_coder)
     monkeypatch.setattr(orchestrator, "_run_verification", fake_verify)
     monkeypatch.setattr(orchestrator, "_run_test_analyst", lambda cid: "TESTS_READY")
+    monkeypatch.setattr(orchestrator, "_run_reviewer", lambda cid, mode: True)
+    monkeypatch.setattr(orchestrator, "_run_security", lambda cid, mode: True)
 
     final_state = orchestrator.advance_run("CR-001")
-    assert final_state["status"] == "REVIEW_PENDING"
+    assert final_state["status"] == "AWAITING_REVIEW_DECISIONS"
     assert coder_modes == ["verification_fix"]
 
 
@@ -372,3 +388,238 @@ def test_coder_gate_accepts_not_required_and_modified_but_rejects_pending(
         tools_coder._gate_error(tmp_path, "CR-001", "implement")
         == "missing_gate1_approval"
     )
+
+def _populate_base_artifacts(repo: Path, change_id: str) -> None:
+    run_dir = repo / "runs" / change_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    for name in orchestrator.MANDATORY_BASE_ARTIFACTS:
+        content = "VERIFY_REPO: PASS\n" if name == artifacts.VERIFICATION else f"# {name}\n"
+        (run_dir / name).write_text(content, encoding="utf-8")
+
+
+def test_write_run_evidence_restricts_filenames_and_validates_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tools, "REPO_ROOT", tmp_path)
+
+    for forbidden in (
+        artifacts.FACTORY_STATE,
+        artifacts.human_gate_decision_filename("plan"),
+        artifacts.REVIEW_REPORT,
+        "../escape.md",
+    ):
+        res = tools.write_run_evidence("CR-001", forbidden, "tampered")
+        assert res["ok"] is False
+
+    bad_id = tools.write_run_evidence("INVALID", artifacts.EVIDENCE_SUMMARY, "x")
+    assert bad_id["ok"] is False
+
+    bad_json = tools.write_run_evidence("CR-001", artifacts.FACTORY_RUN, "{not json")
+    assert bad_json["ok"] is False
+
+    ok_md = tools.write_run_evidence("CR-001", artifacts.EVIDENCE_SUMMARY, "# Summary\n")
+    ok_trace = tools.write_run_evidence("CR-001", artifacts.TRACEABILITY, "# Trace\n")
+    ok_json = tools.write_run_evidence(
+        "CR-001", artifacts.FACTORY_RUN, json.dumps({"change_id": "CR-001"})
+    )
+    assert ok_md["ok"] is True
+    assert ok_trace["ok"] is True
+    assert ok_json["ok"] is True
+
+
+def test_review_pending_escalates_when_verification_not_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(orchestrator, "REPO_ROOT", tmp_path)
+    _write_state(
+        tmp_path,
+        "CR-001",
+        status="REVIEW_PENDING",
+        requirements="NOT_REQUIRED",
+        plan="APPROVED",
+    )
+    (tmp_path / "runs" / "CR-001" / artifacts.VERIFICATION).write_text(
+        "VERIFY_REPO: FAIL\n", encoding="utf-8"
+    )
+
+    def forbidden(*args: object, **kwargs: object) -> object:
+        raise AssertionError("Reviewer/Security must not run without VERIFY_REPO: PASS")
+
+    monkeypatch.setattr(orchestrator, "_ensure_factory_branch", lambda cid, st: st)
+    monkeypatch.setattr(orchestrator, "_run_reviewer", forbidden)
+    monkeypatch.setattr(orchestrator, "_run_security", forbidden)
+
+    final_state = orchestrator.advance_run("CR-001")
+    assert final_state["status"] == "HUMAN_ESCALATION_REQUIRED"
+
+
+def test_gate2_modified_blocks_without_human_review_decisions_md(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(orchestrator, "REPO_ROOT", tmp_path)
+    _write_state(
+        tmp_path,
+        "CR-001",
+        status="AWAITING_REVIEW_DECISIONS",
+        requirements="NOT_REQUIRED",
+        plan="APPROVED",
+        review="MODIFIED",
+    )
+    _write_gate_decision(tmp_path, "CR-001", "review", "MODIFIED")
+
+    def forbidden(*args: object, **kwargs: object) -> object:
+        raise AssertionError("Coder must not run findings_fix without 10-human-review-decisions.md")
+
+    monkeypatch.setattr(orchestrator, "_run_coder", forbidden)
+
+    final_state = orchestrator.advance_run("CR-001")
+    assert final_state["status"] == "AWAITING_REVIEW_DECISIONS"
+
+
+def test_gate2_approved_runs_evidence_and_stops_at_gate3(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(orchestrator, "REPO_ROOT", tmp_path)
+    _populate_base_artifacts(tmp_path, "CR-001")
+    _write_state(
+        tmp_path,
+        "CR-001",
+        status="AWAITING_REVIEW_DECISIONS",
+        requirements="NOT_REQUIRED",
+        plan="APPROVED",
+        review="APPROVED",
+    )
+    _write_gate_decision(tmp_path, "CR-001", "plan", "APPROVED")
+    _write_gate_decision(tmp_path, "CR-001", "review", "APPROVED")
+
+    evidence_called: list[str] = []
+
+    def fake_evidence(change_id: str) -> tuple[bool, list[str]]:
+        evidence_called.append(change_id)
+        return True, []
+
+    monkeypatch.setattr(orchestrator, "_run_evidence", fake_evidence)
+
+    final_state = orchestrator.advance_run("CR-001")
+    assert final_state["status"] == "AWAITING_RELEASE_DECISION"
+    assert final_state["human_gates"]["release"] == "PENDING"
+    assert evidence_called == ["CR-001"]
+
+
+def test_gate2_modified_runs_fix_cycle_re_review_and_reaches_gate3(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(orchestrator, "REPO_ROOT", tmp_path)
+    _populate_base_artifacts(tmp_path, "CR-001")
+    run_dir = tmp_path / "runs" / "CR-001"
+    (run_dir / artifacts.HUMAN_REVIEW_DECISIONS).write_text(
+        "RF-01: ACCEPTED\n", encoding="utf-8"
+    )
+    _write_state(
+        tmp_path,
+        "CR-001",
+        status="AWAITING_REVIEW_DECISIONS",
+        requirements="NOT_REQUIRED",
+        plan="APPROVED",
+        review="MODIFIED",
+    )
+    _write_gate_decision(tmp_path, "CR-001", "plan", "APPROVED")
+    _write_gate_decision(tmp_path, "CR-001", "review", "MODIFIED")
+
+    calls: list[str] = []
+
+    def fake_coder(change_id: str, mode: str) -> str:
+        calls.append(f"coder:{mode}")
+        (run_dir / artifacts.FIX_REPORT).write_text("# Fix report\n", encoding="utf-8")
+        return "fixed"
+
+    def fake_verify(
+        change_id: str, filename: str = artifacts.VERIFICATION
+    ) -> tuple[bool, str]:
+        calls.append(f"verify:{filename}")
+        (run_dir / filename).write_text("VERIFY_REPO: PASS\n", encoding="utf-8")
+        return True, "VERIFY_REPO: PASS"
+
+    def fake_reviewer(change_id: str, mode: str) -> bool:
+        calls.append(f"reviewer:{mode}")
+        (run_dir / artifacts.RE_REVIEW_REPORT).write_text("# Re-review\n", encoding="utf-8")
+        return True
+
+    def fake_security(change_id: str, mode: str) -> bool:
+        calls.append(f"security:{mode}")
+        return True
+
+    def fake_evidence(change_id: str) -> tuple[bool, list[str]]:
+        calls.append("evidence")
+        return True, []
+
+    monkeypatch.setattr(orchestrator, "_ensure_factory_branch", lambda cid, st: st)
+    monkeypatch.setattr(orchestrator, "_run_coder", fake_coder)
+    monkeypatch.setattr(orchestrator, "_run_verification", fake_verify)
+    monkeypatch.setattr(orchestrator, "_run_reviewer", fake_reviewer)
+    monkeypatch.setattr(orchestrator, "_run_security", fake_security)
+    monkeypatch.setattr(orchestrator, "_run_evidence", fake_evidence)
+
+    final_state = orchestrator.advance_run("CR-001")
+    assert final_state["status"] == "AWAITING_RELEASE_DECISION"
+    assert final_state["review"] == "RE_REVIEWED"
+    assert final_state["security"] == "RE_REVIEWED"
+    assert calls == [
+        "coder:findings_fix",
+        f"verify:{artifacts.RE_VERIFICATION}",
+        "reviewer:re_review",
+        "security:re_review",
+        "evidence",
+    ]
+
+
+def test_evidence_pending_escalates_when_mandatory_artifacts_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(orchestrator, "REPO_ROOT", tmp_path)
+    _populate_base_artifacts(tmp_path, "CR-001")
+    (tmp_path / "runs" / "CR-001" / artifacts.SECURITY_REPORT).unlink()
+    _write_state(
+        tmp_path,
+        "CR-001",
+        status="EVIDENCE_PENDING",
+        requirements="NOT_REQUIRED",
+        plan="APPROVED",
+        review="APPROVED",
+    )
+    _write_gate_decision(tmp_path, "CR-001", "plan", "APPROVED")
+    _write_gate_decision(tmp_path, "CR-001", "review", "APPROVED")
+
+    def forbidden(*args: object, **kwargs: object) -> object:
+        raise AssertionError("EvidenceAgent must not run with missing mandatory artifacts")
+
+    monkeypatch.setattr(orchestrator, "_run_evidence", forbidden)
+
+    final_state = orchestrator.advance_run("CR-001")
+    assert final_state["status"] == "HUMAN_ESCALATION_REQUIRED"
+
+
+def test_gate3_approved_transitions_to_ready_for_human_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(orchestrator, "REPO_ROOT", tmp_path)
+    _write_state(
+        tmp_path,
+        "CR-001",
+        status="AWAITING_RELEASE_DECISION",
+        requirements="NOT_REQUIRED",
+        plan="APPROVED",
+        review="APPROVED",
+        release="APPROVED",
+    )
+    _write_gate_decision(
+        tmp_path,
+        "CR-001",
+        "release",
+        "APPROVED",
+        recorded_by="David Torres / Release Manager",
+    )
+
+    final_state = orchestrator.advance_run("CR-001")
+    assert final_state["status"] == "READY_FOR_HUMAN_MERGE"
+    assert any("Release Manager" in h["note"] for h in final_state["history"])

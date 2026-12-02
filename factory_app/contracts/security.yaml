@@ -12,6 +12,7 @@ allowed_tools:
   - search_repo
   - inspect_git_diff
   - run_security_scanners
+  - write_security_report
 denied_tools:
   - write_src_file
   - write_test_file

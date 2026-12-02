@@ -60,3 +60,28 @@ REVIEWER_READABLE_RUN_FILES = frozenset(
         REVIEW_REPORT,
     }
 )
+
+# Files the Security Agent is allowed to read from its own run folder.
+# Coder/Test-Analyst/Reviewer artifacts (05-/06-/08-/11-/13-), tool-calls.jsonl,
+# factory-state.json and human-*.json are excluded to keep security review
+# independent.
+SECURITY_READABLE_RUN_FILES = frozenset(
+    {
+        CHANGE_REQUEST,
+        IMPLEMENTATION_PLAN,
+        VERIFICATION,
+        RE_VERIFICATION,
+        HUMAN_REVIEW_DECISIONS,
+        SECURITY_REPORT,
+    }
+)
+
+# Only files EvidenceAgent is permitted to write via write_run_evidence.
+# Prevents overwriting factory-state.json, human gate decisions, or prior reports.
+EVIDENCE_WRITABLE_FILES = frozenset(
+    {
+        EVIDENCE_SUMMARY,
+        TRACEABILITY,
+        FACTORY_RUN,
+    }
+)

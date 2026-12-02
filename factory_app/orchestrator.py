@@ -15,7 +15,15 @@ from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 from . import artifacts
-from .agents import coder_agent, intake_agent, planner_agent, test_analyst_agent
+from .agents import (
+    coder_agent,
+    evidence_agent,
+    intake_agent,
+    planner_agent,
+    reviewer_agent,
+    security_agent,
+    test_analyst_agent,
+)
 from .tools_coder import _branch_name, _current_branch, git_create_branch_impl
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +31,8 @@ APP_NAME = "campusflow_factory"
 USER_ID = "factory_orchestrator"
 TRANSIENT_MARKERS = ("429", "503", "UNAVAILABLE", "RESOURCE_EXHAUSTED")
 MAX_CODING_ITERATIONS = 3
+MAX_FIX_ITERATIONS = 3
+MAX_AGENT_ARTIFACT_ATTEMPTS = 2
 
 TERMINAL_STATES = {
     "REJECTED",
@@ -35,6 +45,22 @@ GATE_BY_AWAITING_STATE = {
     "AWAITING_REVIEW_DECISIONS": "review",
     "AWAITING_RELEASE_DECISION": "release",
 }
+MANDATORY_BASE_ARTIFACTS = (
+    artifacts.CHANGE_REQUEST,
+    artifacts.INTAKE_REPORT,
+    artifacts.IMPLEMENTATION_PLAN,
+    artifacts.CODER_REPORT,
+    artifacts.TEST_ANALYSIS,
+    artifacts.VERIFICATION,
+    artifacts.REVIEW_REPORT,
+    artifacts.SECURITY_REPORT,
+)
+MANDATORY_FIX_ARTIFACTS = (
+    artifacts.HUMAN_REVIEW_DECISIONS,
+    artifacts.FIX_REPORT,
+    artifacts.RE_VERIFICATION,
+    artifacts.RE_REVIEW_REPORT,
+)
 
 
 def _utc_now() -> str:
@@ -91,6 +117,14 @@ def parse_status(report: str, allowed_statuses: set[str]) -> str | None:
     return None
 
 
+def _verification_file_passed(change_id: str, filename: str) -> bool:
+    path = _run_dir(change_id) / filename
+    if not path.is_file():
+        return False
+    lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return bool(lines) and lines[-1] == "VERIFY_REPO: PASS"
+
+
 def _resolve_gate_transition(gate: str, decision: str) -> str | None:
     """Map a recorded human gate decision to the next workflow state."""
     if decision in {"PENDING", "DEFERRED"}:
@@ -138,7 +172,8 @@ def _ensure_factory_branch(change_id: str, state: dict) -> dict:
         dirty = [
             line
             for line in status.stdout.splitlines()
-            if line.strip() and not line[3:].strip().replace("\\", "/").startswith("runs/")
+            if line.strip()
+            and not line[3:].strip().strip('"').replace("\\", "/").startswith("runs/")
         ]
         if dirty:
             raise RuntimeError(
@@ -353,6 +388,21 @@ def _run_coder(change_id: str, mode: str) -> str:
             "campusflow/ and tests/product/, run run_baseline_verification, "
             "call git_commit, and submit the report via write_coder_report."
         )
+    elif mode == "findings_fix":
+        re_verif = run_dir / artifacts.RE_VERIFICATION
+        retry_note = (
+            f" Also inspect runs/{change_id}/{artifacts.RE_VERIFICATION} for any prior "
+            "re-verification failure."
+            if re_verif.is_file()
+            else ""
+        )
+        task_note = (
+            f"Read runs/{change_id}/{artifacts.HUMAN_REVIEW_DECISIONS} and fix ONLY "
+            "the findings marked ACCEPTED or MODIFIED without expanding scope or "
+            f"weakening tests.{retry_note} Run run_baseline_verification, call "
+            "git_commit if files changed, and submit 11-fix-report.md via "
+            "write_coder_report including the '## Findings Addressed' section."
+        )
     else:
         report_path = run_dir / artifacts.CODER_REPORT
         prior_report = (
@@ -380,6 +430,7 @@ def _run_coder(change_id: str, mode: str) -> str:
             "tests. Re-run run_baseline_verification, call git_commit if files changed, "
             f"and submit the updated cumulative report via write_coder_report.{report_note}"
         )
+
     prompt = (
         f"MODE: {mode}\n"
         f"CHANGE_ID: {change_id}\n"
@@ -422,6 +473,162 @@ def _run_test_analyst(change_id: str) -> str:
     return status
 
 
+def _run_reviewer(change_id: str, mode: str) -> bool:
+    run_dir = _run_dir(change_id)
+    target_name = (
+        artifacts.RE_REVIEW_REPORT if mode == "re_review" else artifacts.REVIEW_REPORT
+    )
+    target_path = run_dir / target_name
+    verif_file = (
+        artifacts.RE_VERIFICATION if mode == "re_review" else artifacts.VERIFICATION
+    )
+    extra = (
+        f" Also read runs/{change_id}/{artifacts.REVIEW_REPORT} and "
+        f"runs/{change_id}/{artifacts.HUMAN_REVIEW_DECISIONS}, and mark every prior "
+        "finding RESOLVED, PARTIALLY RESOLVED, or NOT RESOLVED."
+        if mode == "re_review"
+        else ""
+    )
+    for attempt in range(1, MAX_AGENT_ARTIFACT_ATTEMPTS + 1):
+        retry_hint = (
+            f"\nIMPORTANT: Previous attempt did not write {target_name}. Follow all "
+            "validator rules strictly and call write_review_report before stopping."
+            if attempt > 1
+            else ""
+        )
+        prompt = (
+            f"MODE: {mode}\n"
+            f"CHANGE_ID: {change_id}\n"
+            f"Read runs/{change_id}/{verif_file}, runs/{change_id}/{artifacts.CHANGE_REQUEST}, "
+            f"runs/{change_id}/{artifacts.IMPLEMENTATION_PLAN}, docs/REQUIREMENTS.md, "
+            "docs/SPEC.md, and docs/ARCHITECTURE.md. Inspect the implementation diff with "
+            f"inspect_git_diff, verify symbols with find_symbol/read_repo_file, and submit "
+            f"{target_name} via write_review_report.{extra}{retry_hint}"
+        )
+        print(f"[{change_id}] Running ReviewerAgent (mode={mode}, attempt={attempt})...")
+        run_agent_with_retry(
+            reviewer_agent,
+            prompt,
+            initial_state={"change_id": change_id, "mode": mode},
+        )
+        if target_path.is_file() and target_path.read_text(encoding="utf-8").strip():
+            return True
+    return False
+
+
+def _run_security(change_id: str, mode: str) -> bool:
+    run_dir = _run_dir(change_id)
+    target_path = run_dir / artifacts.SECURITY_REPORT
+    verif_file = (
+        artifacts.RE_VERIFICATION if mode == "re_review" else artifacts.VERIFICATION
+    )
+    prior_mtime = target_path.stat().st_mtime_ns if target_path.is_file() else None
+    for attempt in range(1, MAX_AGENT_ARTIFACT_ATTEMPTS + 1):
+        retry_hint = (
+            "\nIMPORTANT: Previous attempt did not persist a validated "
+            "09-security-report.md. Follow all validator rules and call "
+            "write_security_report before stopping."
+            if attempt > 1
+            else ""
+        )
+        re_review_note = (
+            " This is a re-review after fixes: re-run run_security_scanners and update "
+            "09-security-report.md to reflect the current fixed code."
+            if mode == "re_review"
+            else ""
+        )
+        prompt = (
+            f"MODE: {mode}\n"
+            f"CHANGE_ID: {change_id}\n"
+            "Call run_security_scanners first. Read "
+            f"runs/{change_id}/{verif_file}, runs/{change_id}/{artifacts.CHANGE_REQUEST}, "
+            f"runs/{change_id}/{artifacts.IMPLEMENTATION_PLAN}, inspect the diff with "
+            "inspect_git_diff, read affected campusflow/ files, and submit "
+            f"09-security-report.md via write_security_report.{re_review_note}{retry_hint}"
+        )
+        print(f"[{change_id}] Running SecurityAgent (mode={mode}, attempt={attempt})...")
+        run_agent_with_retry(
+            security_agent,
+            prompt,
+            initial_state={"change_id": change_id, "mode": mode},
+        )
+        if target_path.is_file() and target_path.read_text(encoding="utf-8").strip():
+            if mode != "re_review" or prior_mtime is None:
+                return True
+            if target_path.stat().st_mtime_ns != prior_mtime:
+                return True
+    return False
+
+
+def _check_evidence_prerequisites(change_id: str, state: dict) -> list[str]:
+    run_dir = _run_dir(change_id)
+    errors: list[str] = []
+    gates = state.get("human_gates", {})
+    for gate in ("plan", "review"):
+        if gates.get(gate) not in {"APPROVED", "MODIFIED"}:
+            errors.append(f"unapproved_prior_gates:{gate}")
+        decision_file = run_dir / artifacts.human_gate_decision_filename(gate)
+        if not decision_file.is_file():
+            errors.append(f"missing_gate_decision:{decision_file.name}")
+
+    required = list(MANDATORY_BASE_ARTIFACTS)
+    if gates.get("review") == "MODIFIED" or gates.get("release") == "MODIFIED":
+        required.extend(MANDATORY_FIX_ARTIFACTS)
+    for name in required:
+        if not (run_dir / name).is_file():
+            errors.append(f"missing_mandatory_artifacts:{name}")
+    return errors
+
+
+def _evidence_outputs_valid(change_id: str) -> list[str]:
+    run_dir = _run_dir(change_id)
+    missing_or_bad: list[str] = []
+    for name in sorted(artifacts.EVIDENCE_WRITABLE_FILES):
+        path = run_dir / name
+        if not path.is_file() or not path.read_text(encoding="utf-8").strip():
+            missing_or_bad.append(name)
+            continue
+        if name == artifacts.FACTORY_RUN:
+            try:
+                json.loads(path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                missing_or_bad.append(f"{name} (invalid JSON)")
+    return missing_or_bad
+
+
+def _run_evidence(change_id: str) -> tuple[bool, list[str]]:
+    missing: list[str] = []
+    for attempt in range(1, MAX_AGENT_ARTIFACT_ATTEMPTS + 1):
+        retry_hint = (
+            f"\nIMPORTANT: Still missing or invalid: {', '.join(missing)}. "
+            "Call write_run_evidence for ALL three required files."
+            if attempt > 1
+            else ""
+        )
+        prompt = (
+            f"Consolidate all run evidence for {change_id}.\n"
+            f"Use list_repo_files('runs/{change_id}') and read_repo_file to inspect "
+            "every produced artifact in the run folder. Never fabricate missing data.\n"
+            "Write ALL three deliverables via write_run_evidence:\n"
+            f"1. {artifacts.EVIDENCE_SUMMARY}\n"
+            f"2. {artifacts.TRACEABILITY}\n"
+            f"3. {artifacts.FACTORY_RUN} (valid JSON)\n"
+            "End 14-evidence-summary.md with a clear READY or NOT READY recommendation "
+            "and 'Human release decision required: YES'."
+            f"{retry_hint}"
+        )
+        print(f"[{change_id}] Running EvidenceAgent (attempt={attempt})...")
+        run_agent_with_retry(
+            evidence_agent,
+            prompt,
+            initial_state={"change_id": change_id},
+        )
+        missing = _evidence_outputs_valid(change_id)
+        if not missing:
+            return True, []
+    return False, missing
+
+
 def advance_run(change_id: str) -> dict:
     load_dotenv(REPO_ROOT / ".env")
     state = _load_state(change_id)
@@ -449,6 +656,15 @@ def advance_run(change_id: str) -> dict:
                     f"but missing {evidence_path.name}."
                 )
                 return state
+            if next_status == "FIX_CYCLE_PENDING":
+                decisions_md = _run_dir(change_id) / artifacts.HUMAN_REVIEW_DECISIONS
+                if not decisions_md.is_file():
+                    print(
+                        f"[{change_id}] STOP: Gate {gate!r} is MODIFIED, but missing "
+                        f"{decisions_md.name}. Create it with ACCEPTED/MODIFIED/REJECTED "
+                        "findings before resuming."
+                    )
+                    return state
             if (
                 gate == "plan"
                 and next_status == "CODING_PENDING"
@@ -549,7 +765,149 @@ def advance_run(change_id: str) -> dict:
             )
             continue
 
-        print(f"[{change_id}] STOP: State {current!r} is not handled by F2 orchestrator yet.")
+        if current == "REVIEW_PENDING":
+            state = _ensure_factory_branch(change_id, state)
+            if not _verification_file_passed(change_id, artifacts.VERIFICATION):
+                state = _save_state(
+                    change_id,
+                    state,
+                    "HUMAN_ESCALATION_REQUIRED",
+                    "Cannot run review: 07-verification.txt missing or not VERIFY_REPO: PASS",
+                )
+                continue
+            if not _run_reviewer(change_id, "review"):
+                state = _save_state(
+                    change_id,
+                    state,
+                    "HUMAN_ESCALATION_REQUIRED",
+                    "ReviewerAgent did not produce a valid 08-review-report.md",
+                )
+                continue
+            if not _run_security(change_id, "review"):
+                state = _save_state(
+                    change_id,
+                    state,
+                    "HUMAN_ESCALATION_REQUIRED",
+                    "SecurityAgent did not produce a valid 09-security-report.md",
+                )
+                continue
+            state["review"] = "DONE"
+            state["security"] = "DONE"
+            state = _save_state(
+                change_id,
+                state,
+                "AWAITING_REVIEW_DECISIONS",
+                "Independent ReviewerAgent and SecurityAgent completed",
+            )
+            continue
+
+        if current == "FIX_CYCLE_PENDING":
+            decisions_md = _run_dir(change_id) / artifacts.HUMAN_REVIEW_DECISIONS
+            if not decisions_md.is_file():
+                print(
+                    f"[{change_id}] STOP: Missing {decisions_md.name}; "
+                    "cannot run findings_fix without human review decisions."
+                )
+                return state
+            state = _ensure_factory_branch(change_id, state)
+            _run_coder(change_id, "findings_fix")
+            passed, _ = _run_verification(change_id, artifacts.RE_VERIFICATION)
+            fix_report_ok = (_run_dir(change_id) / artifacts.FIX_REPORT).is_file()
+            state["verification"] = "PASS" if passed else "FAIL"
+            if passed and fix_report_ok:
+                state = _save_state(
+                    change_id,
+                    state,
+                    "RE_REVIEW_PENDING",
+                    "CoderAgent (findings_fix) passed deterministic re-verification",
+                )
+                continue
+
+            fix_iterations = int(state.get("fix_iterations", 0)) + 1
+            state["fix_iterations"] = fix_iterations
+            reason = (
+                "re-verification failed" if not passed else "missing 11-fix-report.md"
+            )
+            if fix_iterations >= MAX_FIX_ITERATIONS:
+                state = _save_state(
+                    change_id,
+                    state,
+                    "HUMAN_ESCALATION_REQUIRED",
+                    f"Fix cycle stopped after {fix_iterations} attempts ({reason})",
+                )
+                continue
+            state = _save_state(
+                change_id,
+                state,
+                "FIX_CYCLE_PENDING",
+                f"Fix cycle attempt {fix_iterations}/{MAX_FIX_ITERATIONS}: {reason}",
+            )
+            continue
+
+        if current == "RE_REVIEW_PENDING":
+            state = _ensure_factory_branch(change_id, state)
+            if not _verification_file_passed(change_id, artifacts.RE_VERIFICATION):
+                state = _save_state(
+                    change_id,
+                    state,
+                    "HUMAN_ESCALATION_REQUIRED",
+                    "Cannot run re-review: 12-re-verification.txt missing or not PASS",
+                )
+                continue
+            if not _run_reviewer(change_id, "re_review"):
+                state = _save_state(
+                    change_id,
+                    state,
+                    "HUMAN_ESCALATION_REQUIRED",
+                    "ReviewerAgent did not produce a valid 13-re-review.md",
+                )
+                continue
+            if not _run_security(change_id, "re_review"):
+                state = _save_state(
+                    change_id,
+                    state,
+                    "HUMAN_ESCALATION_REQUIRED",
+                    "SecurityAgent did not update 09-security-report.md during re-review",
+                )
+                continue
+            state["review"] = "RE_REVIEWED"
+            state["security"] = "RE_REVIEWED"
+            state = _save_state(
+                change_id,
+                state,
+                "EVIDENCE_PENDING",
+                "Independent re-review and security re-check completed",
+            )
+            continue
+
+        if current == "EVIDENCE_PENDING":
+            prereq_errors = _check_evidence_prerequisites(change_id, state)
+            if prereq_errors:
+                state = _save_state(
+                    change_id,
+                    state,
+                    "HUMAN_ESCALATION_REQUIRED",
+                    f"Evidence blocked: {'; '.join(prereq_errors)}",
+                )
+                continue
+            ok, missing = _run_evidence(change_id)
+            if not ok:
+                state = _save_state(
+                    change_id,
+                    state,
+                    "HUMAN_ESCALATION_REQUIRED",
+                    f"EvidenceAgent missing/invalid outputs: {', '.join(missing)}",
+                )
+                continue
+            state = _save_state(
+                change_id,
+                state,
+                "AWAITING_RELEASE_DECISION",
+                "EvidenceAgent consolidated summary, traceability and factory-run.json",
+            )
+            continue
+
+        print(f"[{change_id}] STOP: Unhandled workflow state {current!r}.")
         return state
 
 

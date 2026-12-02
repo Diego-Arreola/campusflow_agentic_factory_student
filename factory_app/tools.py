@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
+from . import artifacts
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 READABLE_ROOTS = {"docs", "change_requests", "campusflow", "tests", "runs"}
+_CHANGE_ID_RE = re.compile(r"^CR-\d{3,}$")
 
 
 def _safe_repo_path(relative_path: str) -> Path:
@@ -134,13 +139,22 @@ def run_baseline_verification() -> dict:
 
 
 def write_run_evidence(change_id: str, filename: str, content: str) -> dict:
-    """Write only evidence files under runs/<CR-ID>/; never product code."""
-    if not change_id.startswith("CR-"):
-        return {"ok": False, "error": "change_id must start with CR-"}
-    if "/" in filename or "\\" in filename or not filename.endswith((".md", ".json", ".txt")):
-        return {"ok": False, "error": "invalid evidence filename"}
+    """Write only allowlisted EvidenceAgent files under runs/<CR-ID>/."""
+    if not isinstance(change_id, str) or not _CHANGE_ID_RE.match(change_id):
+        return {"ok": False, "error": "invalid change_id (expected CR-XXX)"}
+    if filename not in artifacts.EVIDENCE_WRITABLE_FILES:
+        allowed = ", ".join(sorted(artifacts.EVIDENCE_WRITABLE_FILES))
+        return {
+            "ok": False,
+            "error": f"file {filename!r} is not writable (allowed: {allowed})",
+        }
+    if filename == artifacts.FACTORY_RUN:
+        try:
+            json.loads(content)
+        except json.JSONDecodeError as exc:
+            return {"ok": False, "error": f"invalid JSON for {filename}: {exc}"}
     folder = REPO_ROOT / "runs" / change_id
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / filename
     path.write_text(content, encoding="utf-8")
-    return {"ok": True, "path": str(path.relative_to(REPO_ROOT))}
+    return {"ok": True, "path": path.relative_to(REPO_ROOT).as_posix()}
