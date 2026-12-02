@@ -16,6 +16,7 @@ runs/CR-001/
   05-coder-report.md
   07-verification.txt
   08-review-report.md
+  09-security-scans.json
   09-security-report.md
   human-review-decision.json
   10-human-review-decisions.md

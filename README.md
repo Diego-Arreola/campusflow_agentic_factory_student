@@ -43,6 +43,19 @@ uv run pytest -q
 uv run ruff check campusflow tests factory_app scripts
 ```
 
+## Security scans
+
+The Security Agent runs Ruff SAST, Semgrep, a sanitized secret-pattern scan,
+and `pip-audit` with OSV severity enrichment. Semgrep is executed through
+`uvx` in an isolated environment at the version pinned in `pyproject.toml`;
+the scanner does not need to be installed in the project environment. OSV
+severity metadata is normalized to HIGH/MEDIUM/LOW, with CVSS critical mapped
+to HIGH. Missing severity evidence blocks the Security report rather than
+creating an UNKNOWN category.
+
+GitHub Actions runs Gitleaks separately over repository history. It is not
+claimed as a local Security Agent scan.
+
 ## Run the ADK starter
 
 ```bash

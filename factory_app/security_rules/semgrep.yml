@@ -7,11 +7,30 @@ rules:
       - pattern: $CONN.execute(f"...", ...)
       - pattern: $CONN.executescript(f"...", ...)
 
+  - id: campusflow-sql-dynamic-format
+    languages: [python]
+    severity: ERROR
+    message: Possible SQL injection using dynamically formatted SQL. Use parameterized queries.
+    pattern-either:
+      - pattern: $CONN.execute($QUERY.format(...))
+      - pattern: $CONN.execute($QUERY % ...)
+      - pattern: $CONN.execute($QUERY + ...)
+      - pattern: $CONN.executescript($QUERY.format(...))
+      - pattern: $CONN.executescript($QUERY + ...)
+
   - id: campusflow-subprocess-shell-true
     languages: [python]
     severity: ERROR
     message: subprocess called with shell=True enables command injection.
     pattern: subprocess.$FUNC(..., shell=True, ...)
+
+  - id: campusflow-os-shell-execution
+    languages: [python]
+    severity: ERROR
+    message: os.system() and os.popen() execute shell commands and can enable command injection.
+    pattern-either:
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
 
   - id: campusflow-dynamic-eval-exec
     languages: [python]
@@ -28,3 +47,12 @@ rules:
     pattern-either:
       - pattern: pickle.loads(...)
       - pattern: pickle.load(...)
+
+  - id: campusflow-unsafe-yaml-load
+    languages: [python]
+    severity: ERROR
+    message: yaml.load() can construct arbitrary objects. Use yaml.safe_load() or a safe Loader.
+    pattern-either:
+      - pattern: yaml.load($DATA)
+      - pattern: yaml.load($DATA, Loader=yaml.Loader)
+      - pattern: yaml.load($DATA, Loader=yaml.UnsafeLoader)

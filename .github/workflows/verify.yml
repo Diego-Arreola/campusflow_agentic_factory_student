@@ -11,10 +11,28 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v10.0.0
       - run: uv sync --dev
       - run: uv run python -m pytest -q
       - run: uv run python -m ruff check campusflow tests factory_app scripts
       - run: uv run python -m pip_audit --progress-spinner off
-      - run: uvx --python 3.12 semgrep scan --config factory_app/security_rules/semgrep.yml --metrics=off --error campusflow
+      - name: Semgrep SAST
+        run: |
+          SEMGREP_VERSION="$(uv run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["tool"]["campusflow"]["security"]["semgrep-version"])')"
+          uvx --python 3.11 --from "semgrep==$SEMGREP_VERSION" semgrep scan --config factory_app/security_rules/semgrep.yml --metrics=off --error campusflow
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
