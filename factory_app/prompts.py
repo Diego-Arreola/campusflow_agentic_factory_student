@@ -399,6 +399,20 @@ output:
     - evidence
     - problem and risk
     - recommended next step
+  required_sections:
+    - Review Context
+    - Review Contract
+    - Requirements Reviewed
+    - Verification Evidence Reviewed
+    - Findings
+    - Missing Evidence / Open Questions
+    - Summary
+  finding_heading: "### RF-01 - MUST FIX (or SHOULD FIX/OPTIONAL)"
+  summary_lines:
+    - "MUST FIX count: <N>"
+    - "SHOULD FIX count: <N>"
+    - "OPTIONAL count: <N>"
+    - "Human decision required: YES"
   final_line: "Human decision required: YES"
 stop_conditions:
   - verification_gate_failed

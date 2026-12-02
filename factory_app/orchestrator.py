@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 import sys
 import time
@@ -254,11 +255,27 @@ async def _run_single_agent(
     return "\n".join(final_chunks).strip()
 
 
+_RETRY_IN_RE = re.compile(r"retry in (\d+(?:\.\d+)?)s", re.IGNORECASE)
+_RETRY_DELAY_RE = re.compile(
+    r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s",
+    re.IGNORECASE,
+)
+
+
+def _extract_retry_delay_seconds(exc: Exception) -> float | None:
+    text = str(exc)
+    delays: list[float] = []
+    for pattern in (_RETRY_IN_RE, _RETRY_DELAY_RE):
+        for match in pattern.finditer(text):
+            delays.append(float(match.group(1)))
+    return max(delays) if delays else None
+
+
 def run_agent_with_retry(
     agent: LlmAgent,
     prompt: str,
     initial_state: dict[str, object] | None = None,
-    max_attempts: int = 4,
+    max_attempts: int = 5,
     base_delay: float = 5.0,
 ) -> str:
     last_error: Exception | None = None
@@ -271,13 +288,17 @@ def run_agent_with_retry(
             is_transient = any(marker in msg for marker in TRANSIENT_MARKERS)
             if not is_transient or attempt == max_attempts:
                 raise
-            wait_s = base_delay * (2 ** (attempt - 1))
+            backoff_s = base_delay * (2 ** (attempt - 1))
+            api_delay_s = _extract_retry_delay_seconds(exc)
+            api_wait_s = (api_delay_s + 2.0) if api_delay_s is not None else 0.0
+            wait_s = min(max(backoff_s, api_wait_s), 90.0)
             print(
                 f"[{agent.name}] Transient API error ({attempt}/{max_attempts}); "
                 f"retrying in {wait_s:.0f}s..."
             )
             time.sleep(wait_s)
     raise RuntimeError(f"{agent.name} failed") from last_error
+
 
 
 def _run_intake(change_id: str) -> str:
