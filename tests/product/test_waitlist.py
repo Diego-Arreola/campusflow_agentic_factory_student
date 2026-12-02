@@ -1,4 +1,5 @@
 import pytest
+
 from campusflow.domain import RegistrationStatus
 from campusflow.repository import SQLiteCampusFlowRepository
 from campusflow.service import CampusFlowService
