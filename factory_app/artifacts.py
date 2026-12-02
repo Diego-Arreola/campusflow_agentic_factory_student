@@ -44,3 +44,19 @@ CODER_READABLE_RUN_FILES = frozenset(
         HUMAN_REVIEW_DECISIONS,
     }
 )
+
+# Files the Reviewer is allowed to read from its own run folder, per mode.
+# Coder/Security/Test-Analyst artifacts (05-/06-/09-/11-), tool-calls.jsonl,
+# the raw factory-state.json and human-*.json decisions are intentionally
+# excluded: the Reviewer must stay independent from the Coder, and git log /
+# commit messages are never exposed by any tool at all.
+REVIEWER_READABLE_RUN_FILES = frozenset(
+    {
+        CHANGE_REQUEST,
+        IMPLEMENTATION_PLAN,
+        VERIFICATION,
+        RE_VERIFICATION,
+        HUMAN_REVIEW_DECISIONS,
+        REVIEW_REPORT,
+    }
+)

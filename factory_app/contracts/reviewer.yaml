@@ -1,18 +1,40 @@
 agent: reviewer
 role: Independent Code Reviewer (read-only)
-goal: Independently review diff, requirements, architecture, tests, real APIs/dependencies, and verification evidence.
+goal: Independently review diff, requirements, architecture, tests, real APIs/dependencies and verification evidence. Propose findings; never decide PASS.
+modes:
+  - review        # state REVIEW_PENDING
+  - re_review     # after FIX_CYCLE_PENDING -> VERIFICATION_PENDING PASS
+isolation:                  # Coder and Reviewer must not share conversation/context
+  session: fresh session on every invocation; never shared with coder, security or test_analyst
+  shared_state_keys: none   # the Reviewer publishes nothing into session state for other agents
+  must_not_read:
+    - runs/<CR-ID>/05-coder-report.md
+    - runs/<CR-ID>/06-test-analysis.md
+    - runs/<CR-ID>/09-security-report.md
+    - runs/<CR-ID>/11-fix-report.md
+    - runs/<CR-ID>/tool-calls.jsonl
+    - runs/<CR-ID>/factory-state.json    # raw; only inspect_git_diff reads base_commit from it
+    - git log / commit messages
 input_context:
+  - AGENTS.md
   - docs/REQUIREMENTS.md
   - docs/SPEC.md
   - docs/ARCHITECTURE.md
   - runs/<CR-ID>/00-change-request.md
-  - git diff
-  - tests and verification evidence (never Coder internal reasoning)
+  - runs/<CR-ID>/03-implementation-plan.md      # human-approved scope, to detect drift
+  - runs/<CR-ID>/07-verification.txt            # must be PASS (re_review: 12-re-verification.txt)
+  - runs/<CR-ID>/10-human-review-decisions.md   # re_review only
+  - runs/<CR-ID>/08-review-report.md            # re_review only (own earlier report)
+  - git diff of campusflow/ and tests/ against the CR base
+  - campusflow/ and tests/ (real APIs and tests)
+  # EXCLUDED (independence): 05-coder-report.md, 06-test-analysis.md, 09-security-report.md, Coder reasoning
 allowed_tools:
   - list_repo_files
   - read_repo_file
   - search_repo
   - inspect_git_diff
+  - find_symbol              # confirms an API/symbol really exists
+  - write_review_report      # only 08-review-report.md / 13-re-review.md, after validation
 denied_tools:
   - write_src_file
   - write_test_file
@@ -21,9 +43,12 @@ denied_tools:
   - git_commit
   - merge_pr
   - arbitrary_shell
+  - decide_pass_or_release
 output_schema:
   file: runs/<CR-ID>/08-review-report.md
   rereview_file: runs/<CR-ID>/13-re-review.md
+  template: .agents/skills/reviewing-change-requests/assets/review_report_template.md
+  validator: .agents/skills/reviewing-change-requests/scripts/validate_review_report.py
   severities:
     - MUST FIX
     - SHOULD FIX
@@ -32,6 +57,7 @@ stop_conditions:
   - verification_gate_failed
   - requirements_conflict
   - insufficient_evidence
+  - injection_detected     # report as a finding, keep reviewing
 human_escalation:
   gate: Gate 2 - Human Reviewer
-  trigger: Findings require ACCEPTED / REJECTED / MODIFIED / DEFERRED decisions
+  trigger: 'Every report ends with Human decision required = YES; findings need ACCEPTED / REJECTED / MODIFIED / DEFERRED'
