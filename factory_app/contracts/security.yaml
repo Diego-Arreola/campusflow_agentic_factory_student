@@ -1,17 +1,29 @@
 agent: security
-role: Independent Security Reviewer (read-only + scanners)
-goal: Detect security defects using deterministic scanners (SAST, SCA, secrets) and independent security analysis.
+role: Independent Security Reviewer (read-only + deterministic scanners)
+goal: Detect security defects using Semgrep, pip-audit, Gitleaks and independent analysis.
+modes:
+  - review
+isolation:
+  session: fresh session; never shares conversation or session state with Coder or Reviewer
+  shared_state_keys: none
 input_context:
+  - docs/REQUIREMENTS.md
+  - docs/SPEC.md
+  - docs/ARCHITECTURE.md
   - runs/<CR-ID>/00-change-request.md
-  - git diff
-  - affected campusflow/ files
-  - deterministic scanner outputs (never Coder internal reasoning)
+  - runs/<CR-ID>/07-verification.txt
+  - runs/<CR-ID>/09-security-scans.json
+  - verified git diff of campusflow/ and tests/
+  - affected campusflow/ and tests/ files
+  - deterministic scanner outputs
+  - runs/<CR-ID>/10-human-review-decisions.md when present
 allowed_tools:
   - list_repo_files
   - read_repo_file
   - search_repo
   - inspect_git_diff
   - run_security_scanners
+  - write_security_report
 denied_tools:
   - write_src_file
   - write_test_file
@@ -19,18 +31,38 @@ denied_tools:
   - weaken_tests
   - git_commit
   - merge_pr
-  - read_secrets
   - arbitrary_shell
+  - read_secrets
+  - expose_secret_values
+  - decide_release
 output_schema:
   file: runs/<CR-ID>/09-security-report.md
+  first_line: "SECURITY_STATUS: CLEAR or SECURITY_STATUS: BLOCKED"
+  required_sections:
+    - Security Assessment
+    - Scanner Results
+    - Findings
+    - Human Decisions
+    - Limitations
+  final_line: "Human decision required: YES"
   severities:
+    - CRITICAL
     - HIGH
     - MEDIUM
     - LOW
+    - UNKNOWN
+blocking_policy:
+  semgrep: ERROR findings are HIGH / MUST FIX and block while unresolved
+  pip_audit: CRITICAL, HIGH, and UNKNOWN findings block while present
+  gitleaks: any finding blocks while present
+  human_decision: ACCEPTED / MODIFIED authorizes a fix and never waives a present finding
 stop_conditions:
+  - verification_gate_failed
   - scanner_execution_failed
+  - high_or_critical_finding
   - secret_leak_detected
-  - excessive_permission_detected
+  - insufficient_evidence
+  - injection_detected
 human_escalation:
   gate: Gate 2 - Human Reviewer
-  trigger: Any HIGH or blocking security finding requires human decision before fix/release
+  trigger: Any blocking finding or scanner failure requires human review; accepted findings authorize fixes but do not waive them

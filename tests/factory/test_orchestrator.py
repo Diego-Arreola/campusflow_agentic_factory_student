@@ -62,6 +62,28 @@ def _write_gate_decision(
     return path
 
 
+def _mock_review_stage(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    security_result: dict | None = None,
+) -> None:
+    monkeypatch.setattr(orchestrator, "_run_reviewer", lambda change_id: True)
+    monkeypatch.setattr(
+        orchestrator,
+        "_run_security",
+        lambda change_id: security_result
+        or {
+            "status": "CLEAR",
+            "execution_ok": True,
+            "gitleaks_completed": True,
+            "findings": [],
+            "report_written": True,
+            "blocking_finding_ids": [],
+            "errors": [],
+        },
+    )
+
+
 def _init_git_repo(repo: Path) -> None:
     repo.mkdir(parents=True, exist_ok=True)
     (repo / "README.md").write_text("# test repo\n", encoding="utf-8")
@@ -155,10 +177,12 @@ def test_gate1_approved_advances_through_coder_and_test_analyst_to_review_pendin
     monkeypatch.setattr(orchestrator, "_run_coder", fake_coder)
     monkeypatch.setattr(orchestrator, "_run_verification", fake_verify)
     monkeypatch.setattr(orchestrator, "_run_test_analyst", lambda cid: "TESTS_READY")
+    _mock_review_stage(monkeypatch)
 
     final_state = orchestrator.advance_run("CR-001")
-    assert final_state["status"] == "REVIEW_PENDING"
+    assert final_state["status"] == "AWAITING_REVIEW_DECISIONS"
     assert final_state["verification"] == "PASS"
+    assert final_state["security"] == "PASS"
     assert final_state["human_gates"]["requirements"] == "NOT_REQUIRED"
     assert coder_modes == ["implement"]
     assert any("David Torres / Tech Lead" in h["note"] for h in final_state["history"])
@@ -229,9 +253,10 @@ def test_missing_coder_report_triggers_fix_loop_even_if_verification_passes(
     monkeypatch.setattr(orchestrator, "_run_coder", fake_coder)
     monkeypatch.setattr(orchestrator, "_run_verification", fake_verify)
     monkeypatch.setattr(orchestrator, "_run_test_analyst", lambda cid: "TESTS_READY")
+    _mock_review_stage(monkeypatch)
 
     final_state = orchestrator.advance_run("CR-001")
-    assert final_state["status"] == "REVIEW_PENDING"
+    assert final_state["status"] == "AWAITING_REVIEW_DECISIONS"
     assert coder_modes == ["implement", "verification_fix"]
 
 
@@ -266,10 +291,106 @@ def test_test_analyst_failure_returns_to_coder_fix_then_passes(
     monkeypatch.setattr(orchestrator, "_run_coder", fake_coder)
     monkeypatch.setattr(orchestrator, "_run_verification", fake_verify)
     monkeypatch.setattr(orchestrator, "_run_test_analyst", lambda cid: "TESTS_READY")
+    _mock_review_stage(monkeypatch)
 
     final_state = orchestrator.advance_run("CR-001")
-    assert final_state["status"] == "REVIEW_PENDING"
+    assert final_state["status"] == "AWAITING_REVIEW_DECISIONS"
     assert coder_modes == ["verification_fix"]
+
+
+def test_blocking_security_findings_prevent_gate2_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(orchestrator, "REPO_ROOT", tmp_path)
+    _write_state(
+        tmp_path,
+        "CR-001",
+        status="AWAITING_REVIEW_DECISIONS",
+    )
+    state_path = tmp_path / "runs" / "CR-001" / artifacts.FACTORY_STATE
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["security"] = "BLOCKED"
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    _write_gate_decision(tmp_path, "CR-001", "review", "APPROVED")
+
+    final_state = orchestrator.advance_run("CR-001")
+
+    assert final_state["status"] == "AWAITING_REVIEW_DECISIONS"
+
+
+def test_security_scanner_failure_escalates_instead_of_advancing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(orchestrator, "REPO_ROOT", tmp_path)
+    _write_state(
+        tmp_path,
+        "CR-001",
+        status="REVIEW_PENDING",
+        requirements="NOT_REQUIRED",
+        plan="APPROVED",
+    )
+    monkeypatch.setattr(orchestrator, "_ensure_factory_branch", lambda cid, st: st)
+
+    def forbidden_reviewer(change_id: str) -> bool:
+        raise AssertionError("Reviewer must not run when Gitleaks is unavailable")
+
+    monkeypatch.setattr(orchestrator, "_run_reviewer", forbidden_reviewer)
+    monkeypatch.setattr(
+        orchestrator,
+        "_run_security",
+        lambda cid: {
+            "status": "BLOCKED",
+            "execution_ok": False,
+            "gitleaks_completed": False,
+            "findings": [],
+            "report_written": True,
+            "blocking_finding_ids": [],
+            "errors": ["gitleaks_unavailable"],
+        },
+    )
+
+    final_state = orchestrator.advance_run("CR-001")
+
+    assert final_state["status"] == "HUMAN_ESCALATION_REQUIRED"
+    assert final_state["security"] == "BLOCKED"
+
+
+def test_secret_finding_prevents_reviewer_from_reading_the_diff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(orchestrator, "REPO_ROOT", tmp_path)
+    _write_state(
+        tmp_path,
+        "CR-001",
+        status="REVIEW_PENDING",
+        requirements="NOT_REQUIRED",
+        plan="APPROVED",
+    )
+    monkeypatch.setattr(orchestrator, "_ensure_factory_branch", lambda cid, st: st)
+    monkeypatch.setattr(
+        orchestrator,
+        "_run_security",
+        lambda cid: {
+            "status": "BLOCKED",
+            "execution_ok": True,
+            "report_written": True,
+            "gitleaks_completed": True,
+            "findings": [{"scanner": "Gitleaks", "finding_id": "SEC-SECRET-abc"}],
+            "blocking_finding_ids": ["SEC-SECRET-abc"],
+            "errors": [],
+        },
+    )
+
+    def forbidden_reviewer(change_id: str) -> bool:
+        raise AssertionError("Reviewer must not receive source containing a secret")
+
+    monkeypatch.setattr(orchestrator, "_run_reviewer", forbidden_reviewer)
+
+    final_state = orchestrator.advance_run("CR-001")
+
+    assert final_state["status"] == "HUMAN_ESCALATION_REQUIRED"
+    assert final_state["security"] == "BLOCKED"
+    assert final_state["review"] == "REPORT_MISSING"
 
 
 def test_test_analyst_clarification_pauses_at_requirements_gate(

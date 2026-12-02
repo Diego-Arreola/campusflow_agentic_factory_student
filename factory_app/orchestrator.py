@@ -15,7 +15,15 @@ from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
 from . import artifacts
-from .agents import coder_agent, intake_agent, planner_agent, test_analyst_agent
+from .agents import (
+    coder_agent,
+    intake_agent,
+    planner_agent,
+    reviewer_agent,
+    security_agent,
+    test_analyst_agent,
+)
+from .security_report_validation import validate_security_scan_results
 from .tools_coder import _branch_name, _current_branch, git_create_branch_impl
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -422,6 +430,78 @@ def _run_test_analyst(change_id: str) -> str:
     return status
 
 
+def _run_reviewer(change_id: str) -> bool:
+    prompt = (
+        f"MODE: review\nCHANGE_ID: {change_id}\n"
+        "Review the verified implementation candidate. Read the CR, requirements, "
+        "specification, architecture, approved plan, verification evidence and actual "
+        "diff/code/tests. Write the report with write_review_report, then stop. "
+        "Do not make an approval or release decision."
+    )
+    print(f"[{change_id}] Running ReviewerAgent...")
+    run_agent_with_retry(
+        reviewer_agent,
+        prompt,
+        initial_state={"change_id": change_id, "mode": "review"},
+    )
+    return (_run_dir(change_id) / artifacts.REVIEW_REPORT).is_file()
+
+
+def _run_security(change_id: str) -> dict:
+    prompt = (
+        f"MODE: review\nCHANGE_ID: {change_id}\n"
+        "Read the CR, requirements, spec, architecture and PASS verification. Run "
+        "all security scanners before reading source, searching repository contents "
+        "or inspecting the diff. Read the sanitized results from "
+        f"runs/{change_id}/{artifacts.SECURITY_SCAN_RESULTS}. If Gitleaks reports "
+        "a finding or did not complete, do not inspect source or the diff. Otherwise, "
+        "independently review the verified implementation candidate. Write "
+        f"runs/{change_id}/{artifacts.SECURITY_REPORT} using write_security_report, "
+        "then stop. Never include secret values."
+    )
+    print(f"[{change_id}] Running SecurityAgent...")
+    run_agent_with_retry(
+        security_agent,
+        prompt,
+        initial_state={"change_id": change_id, "mode": "review"},
+    )
+    result_path = _run_dir(change_id) / artifacts.SECURITY_SCAN_RESULTS
+    if not result_path.is_file():
+        return {
+            "status": "BLOCKED",
+            "execution_ok": False,
+            "blocking_finding_ids": [],
+            "errors": ["security_scan_results_missing"],
+        }
+    try:
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {
+            "status": "BLOCKED",
+            "execution_ok": False,
+            "blocking_finding_ids": [],
+            "errors": ["security_scan_results_invalid"],
+        }
+    if not isinstance(result, dict):
+        return {
+            "status": "BLOCKED",
+            "execution_ok": False,
+            "blocking_finding_ids": [],
+            "errors": ["security_scan_results_invalid"],
+        }
+    if not validate_security_scan_results(result).ok:
+        return {
+            "status": "BLOCKED",
+            "execution_ok": False,
+            "blocking_finding_ids": [],
+            "errors": ["security_scan_results_invalid"],
+        }
+    result["report_written"] = (
+        _run_dir(change_id) / artifacts.SECURITY_REPORT
+    ).is_file()
+    return result
+
+
 def advance_run(change_id: str) -> dict:
     load_dotenv(REPO_ROOT / ".env")
     state = _load_state(change_id)
@@ -436,6 +516,16 @@ def advance_run(change_id: str) -> dict:
             gate = GATE_BY_AWAITING_STATE[current]
             decision = state.get("human_gates", {}).get(gate, "PENDING")
             next_status = _resolve_gate_transition(gate, decision)
+            if (
+                gate == "review"
+                and decision == "APPROVED"
+                and state.get("security") == "BLOCKED"
+            ):
+                print(
+                    f"[{change_id}] STOP: unresolved security findings prevent "
+                    "advancing past Human Gate 2."
+                )
+                return state
             if next_status is None:
                 print(
                     f"[{change_id}] STOP: Waiting for Human Gate {gate!r} "
@@ -546,6 +636,52 @@ def advance_run(change_id: str) -> dict:
                 state,
                 "CODING_FIX_PENDING",
                 "Verification failed after TestAnalystAgent added tests; returning to Coder",
+            )
+            continue
+
+        if current == "REVIEW_PENDING":
+            state = _ensure_factory_branch(change_id, state)
+            security_result = _run_security(change_id)
+            findings = security_result.get("findings")
+            secret_scan_clear = (
+                security_result.get("gitleaks_completed") is True
+                and isinstance(findings, list)
+                and not any(
+                    finding.get("scanner") == "Gitleaks"
+                    for finding in findings
+                    if isinstance(finding, dict)
+                )
+            )
+            reviewer_report_ok = (
+                _run_reviewer(change_id) if secret_scan_clear else False
+            )
+            state["review"] = "REPORT_READY" if reviewer_report_ok else "REPORT_MISSING"
+            state["security"] = (
+                "BLOCKED" if security_result.get("status") == "BLOCKED" else "PASS"
+            )
+            if not reviewer_report_ok or not security_result.get("report_written"):
+                security_result["execution_ok"] = False
+                security_result.setdefault("errors", []).append("review_report_missing")
+            if not security_result.get("execution_ok"):
+                state = _save_state(
+                    change_id,
+                    state,
+                    "HUMAN_ESCALATION_REQUIRED",
+                    "Security scanner or review report could not be completed",
+                )
+                continue
+            blocking_ids = security_result.get("blocking_finding_ids", [])
+            note = (
+                "Reviewer and Security reports generated; blocking findings require "
+                f"Gate 2 decisions: {', '.join(blocking_ids)}"
+                if blocking_ids
+                else "Reviewer and Security reports generated; deterministic security scans clear"
+            )
+            state = _save_state(
+                change_id,
+                state,
+                "AWAITING_REVIEW_DECISIONS",
+                note,
             )
             continue
 

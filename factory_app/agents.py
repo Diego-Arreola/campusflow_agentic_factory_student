@@ -21,7 +21,6 @@ from .tools import (
     search_repo,
     write_run_evidence,
 )
-
 from .tools_coder import (
     git_commit,
     git_create_branch,
@@ -38,6 +37,22 @@ from .tools_reviewer import inspect_git_diff as reviewer_inspect_git_diff
 from .tools_reviewer import list_repo_files as reviewer_list_repo_files
 from .tools_reviewer import read_repo_file as reviewer_read_repo_file
 from .tools_reviewer import search_repo as reviewer_search_repo
+from .tools_security import (
+    inspect_git_diff as security_inspect_git_diff,
+)
+from .tools_security import (
+    list_repo_files as security_list_repo_files,
+)
+from .tools_security import (
+    read_repo_file as security_read_repo_file,
+)
+from .tools_security import (
+    run_security_scanners,
+    write_security_report,
+)
+from .tools_security import (
+    search_repo as security_search_repo,
+)
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
@@ -143,13 +158,22 @@ reviewer_agent = LlmAgent(
     # agent that later reads that key, breaking independent review.
 )
 
+SECURITY_TOOLS = [
+    security_list_repo_files,
+    security_read_repo_file,
+    security_search_repo,
+    security_inspect_git_diff,
+    run_security_scanners,
+    write_security_report,
+]
+
 security_agent = LlmAgent(
     name="SecurityAgent",
     model=GEMINI_MODEL,
     description="Independent read-only security reviewer.",
     instruction=SECURITY_INSTRUCTION,
-    tools=READ_TOOLS,
-    output_key="security_report",
+    tools=SECURITY_TOOLS,
+    generate_content_config=types.GenerateContentConfig(temperature=0.1),
 )
 
 evidence_agent = LlmAgent(

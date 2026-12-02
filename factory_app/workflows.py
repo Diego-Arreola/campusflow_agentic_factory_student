@@ -1,29 +1,11 @@
-from google.adk.agents.parallel_agent import ParallelAgent
 from google.adk.agents.sequential_agent import SequentialAgent
 
-from .agents import intake_agent, planner_agent, reviewer_agent, security_agent
+from .agents import intake_agent, planner_agent
 
 planning_pipeline = SequentialAgent(
     name="PlanningPipeline",
     description="Read-only Intake -> Planning phase.",
     sub_agents=[intake_agent, planner_agent],
-)
-
-# KNOWN GAP (D9, flagged while preparing the Reviewer Agent - not fixed here,
-# out of scope for that task): ADK's ParallelAgent runs its sub_agents inside
-# the same InvocationContext/session as its parent, so reviewer_agent and
-# security_agent are NOT isolated contexts here, even though ARCHITECTURE.md's
-# REVIEW_PENDING state calls for "isolated contexts" between them. No workflow
-# currently chains Coder -> Reviewer either, so this does not yet break
-# Coder/Reviewer independence (that side is covered by tools_reviewer.py's
-# role-scoped reads and fresh-session design) - but whoever builds the
-# orchestrator or the Security Agent should replace this ParallelAgent with
-# two separate agent.run() calls, each in its own session, before wiring
-# Reviewer/Security into the real state machine.
-independent_review_pipeline = ParallelAgent(
-    name="IndependentReviewPipeline",
-    description="Runs software review and security review independently.",
-    sub_agents=[reviewer_agent, security_agent],
 )
 
 def run_intake_with_gate(context, state):

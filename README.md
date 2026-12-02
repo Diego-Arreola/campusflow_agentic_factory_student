@@ -71,6 +71,18 @@ uv run python scripts/approve_gate.py CR-001 plan APPROVED "Plan reviewed by Tec
 uv run python scripts/show_run.py CR-001
 ```
 
+## Security Agent prerequisites
+
+The Security Agent audits the locked Python dependency set with `pip-audit`,
+runs Semgrep through an isolated `uv tool run`, and requires the `gitleaks`
+executable on `PATH`. `uv sync --dev` installs `pip-audit`; install Gitleaks
+from its official release for your platform. If a scanner is unavailable or
+cannot produce valid evidence, the Security Agent blocks the run.
+
+Per-finding human decisions in `runs/<CR-ID>/10-human-review-decisions.md`
+use one line such as `SEC-SAST-0123456789: ACCEPTED`. `ACCEPTED` and
+`MODIFIED` authorize a fix; they do not waive a finding that is still present.
+
 ## Student mission
 
 Extend the starter until the factory supports:
@@ -136,7 +148,7 @@ Students still have to implement:
 - the complete orchestrator;
 - bounded Coder write tools;
 - Git branch/diff/commit evidence;
-- security scanner integration;
+- security scanner integration into CI and the complete fix/re-review lifecycle;
 - human finding decisions;
 - fix -> reverify -> rereview;
 - release readiness;
