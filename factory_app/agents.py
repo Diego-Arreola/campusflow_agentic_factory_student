@@ -1,4 +1,6 @@
 import os
+import threading
+import time
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -47,6 +49,44 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 DEFAULT_MODEL = "gemini-3.8-flash"
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
+
+DEFAULT_MIN_REQUEST_INTERVAL_S = 4.5
+_RATE_LIMIT_LOCK = threading.Lock()
+_RATE_LIMIT_STATE: dict[str, float | None] = {"last_call_at": None}
+
+
+def _get_min_request_interval_seconds() -> float:
+    raw = os.getenv("GEMINI_MIN_REQUEST_INTERVAL_S", "").strip()
+    if not raw:
+        return DEFAULT_MIN_REQUEST_INTERVAL_S
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return DEFAULT_MIN_REQUEST_INTERVAL_S
+
+
+def reset_model_rate_limiter() -> None:
+    """Reset in-process pacing state (used by deterministic tests)."""
+    with _RATE_LIMIT_LOCK:
+        _RATE_LIMIT_STATE["last_call_at"] = None
+
+
+def pace_model_request(callback_context: object, llm_request: object) -> None:
+    """ADK before_model_callback that paces LLM calls below Free Tier RPM limits."""
+    del callback_context, llm_request
+    min_interval = _get_min_request_interval_seconds()
+    if min_interval <= 0:
+        return None
+    with _RATE_LIMIT_LOCK:
+        now = time.monotonic()
+        last_call = _RATE_LIMIT_STATE["last_call_at"]
+        if last_call is not None:
+            remaining = min_interval - (now - last_call)
+            if remaining > 0:
+                time.sleep(remaining)
+                now = time.monotonic()
+        _RATE_LIMIT_STATE["last_call_at"] = now
+    return None
 
 
 READ_TOOLS = [list_repo_files, read_repo_file, search_repo]
@@ -99,6 +139,7 @@ intake_agent = LlmAgent(
     instruction=INTAKE_INSTRUCTION,
     tools=[*READ_TOOLS],
     output_key="intake_report",
+    before_model_callback=pace_model_request,
 )
 
 planner_agent = LlmAgent(
@@ -108,6 +149,7 @@ planner_agent = LlmAgent(
     instruction=PLANNER_INSTRUCTION + "\n\nIntake report:\n{intake_report}",
     tools=READ_TOOLS,
     output_key="implementation_plan",
+    before_model_callback=pace_model_request,
 )
 
 coder_agent = LlmAgent(
@@ -121,6 +163,7 @@ coder_agent = LlmAgent(
     instruction=CODER_INSTRUCTION,
     tools=CODER_TOOLS,
     generate_content_config=types.GenerateContentConfig(temperature=0.1),
+    before_model_callback=pace_model_request,
     # No output_key: the Coder's report is a file (05-coder-report.md /
     # 11-fix-report.md) written via write_coder_report, never session state.
     # Publishing it into state would leak the Coder's context into any agent
@@ -137,6 +180,7 @@ test_analyst_agent = LlmAgent(
     instruction=TEST_ANALYST_INSTRUCTION,
     tools=[*READ_TOOLS, write_test_file, run_baseline_verification, inspect_git_diff],
     output_key="test_analysis",
+    before_model_callback=pace_model_request,
 )
 
 reviewer_agent = LlmAgent(
@@ -150,6 +194,7 @@ reviewer_agent = LlmAgent(
     instruction=REVIEWER_INSTRUCTION,
     tools=REVIEWER_TOOLS,
     generate_content_config=types.GenerateContentConfig(temperature=0.1),
+    before_model_callback=pace_model_request,
     # No output_key: the Reviewer's report is a file (08-review-report.md /
     # 13-re-review.md) written via write_review_report, never session state.
     # Publishing it into state would leak the Reviewer's findings into any
@@ -167,6 +212,7 @@ security_agent = LlmAgent(
     instruction=SECURITY_INSTRUCTION,
     tools=SECURITY_TOOLS,
     generate_content_config=types.GenerateContentConfig(temperature=0.1),
+    before_model_callback=pace_model_request,
 )
 
 evidence_agent = LlmAgent(
@@ -176,4 +222,5 @@ evidence_agent = LlmAgent(
     instruction=EVIDENCE_INSTRUCTION,
     tools=[*READ_TOOLS, write_run_evidence],
     output_key="evidence_summary",
+    before_model_callback=pace_model_request,
 )

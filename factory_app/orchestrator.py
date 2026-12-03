@@ -271,6 +271,9 @@ def _extract_retry_delay_seconds(exc: Exception) -> float | None:
     return max(delays) if delays else None
 
 
+RPM_COOLDOWN_FLOOR_S = 62.0
+
+
 def run_agent_with_retry(
     agent: LlmAgent,
     prompt: str,
@@ -285,13 +288,16 @@ def run_agent_with_retry(
         except Exception as exc:
             last_error = exc
             msg = str(exc).upper()
+            is_daily_quota = "PERDAY" in msg or "REQUESTSPERDAY" in msg
             is_transient = any(marker in msg for marker in TRANSIENT_MARKERS)
-            if not is_transient or attempt == max_attempts:
+            if is_daily_quota or not is_transient or attempt == max_attempts:
                 raise
             backoff_s = base_delay * (2 ** (attempt - 1))
             api_delay_s = _extract_retry_delay_seconds(exc)
             api_wait_s = (api_delay_s + 2.0) if api_delay_s is not None else 0.0
-            wait_s = min(max(backoff_s, api_wait_s), 90.0)
+            is_rate_limit = "429" in msg or "RESOURCE_EXHAUSTED" in msg
+            floor_s = RPM_COOLDOWN_FLOOR_S if is_rate_limit else 0.0
+            wait_s = min(max(backoff_s, api_wait_s, floor_s), 90.0)
             print(
                 f"[{agent.name}] Transient API error ({attempt}/{max_attempts}); "
                 f"retrying in {wait_s:.0f}s..."

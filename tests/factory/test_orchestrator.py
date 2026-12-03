@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from factory_app import artifacts, orchestrator, tools, tools_coder
+from factory_app import agents, artifacts, orchestrator, tools, tools_coder
 
 
 def _write_state(
@@ -712,3 +712,80 @@ def test_run_intake_forces_clarification_when_proceed_lists_ambiguities(
     )
 
     assert orchestrator._run_intake("CR-002") == "AWAITING_REQUIREMENTS_CLARIFICATION"
+
+def test_pace_model_request_enforces_min_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agents.reset_model_rate_limiter()
+    monkeypatch.setenv("GEMINI_MIN_REQUEST_INTERVAL_S", "4.5")
+
+    clock = [100.0]
+    sleeps: list[float] = []
+
+    def fake_monotonic() -> float:
+        return clock[0]
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr(agents.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(agents.time, "sleep", fake_sleep)
+
+    agents.pace_model_request(callback_context=None, llm_request=None)
+    assert sleeps == []
+
+    clock[0] += 1.0
+    agents.pace_model_request(callback_context=None, llm_request=None)
+    assert sleeps == [pytest.approx(3.5)]
+
+    clock[0] += 5.0
+    agents.pace_model_request(callback_context=None, llm_request=None)
+    assert len(sleeps) == 1
+    agents.reset_model_rate_limiter()
+
+
+def test_run_agent_with_retry_flushes_rpm_window_on_429(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    attempts = {"count": 0}
+
+    async def fake_run_single_agent(*_args, **_kwargs) -> str:
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise RuntimeError(
+                "429 RESOURCE_EXHAUSTED: limit 15 RPM. retryDelay: '19s'"
+            )
+        return "OK"
+
+    monkeypatch.setattr(orchestrator, "_run_single_agent", fake_run_single_agent)
+    monkeypatch.setattr(orchestrator.time, "sleep", sleeps.append)
+
+    class _DummyAgent:
+        name = "CoderAgent"
+
+    result = orchestrator.run_agent_with_retry(_DummyAgent(), "prompt")
+    assert result == "OK"
+    assert sleeps == [orchestrator.RPM_COOLDOWN_FLOOR_S]
+
+
+def test_run_agent_with_retry_fails_fast_on_daily_quota(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+
+    async def fake_run_single_agent(*_args, **_kwargs) -> str:
+        raise RuntimeError(
+            "429 RESOURCE_EXHAUSTED: GenerateRequestsPerDayPerProjectPerModel-FreeTier"
+        )
+
+    monkeypatch.setattr(orchestrator, "_run_single_agent", fake_run_single_agent)
+    monkeypatch.setattr(orchestrator.time, "sleep", sleeps.append)
+
+    class _DummyAgent:
+        name = "CoderAgent"
+
+    with pytest.raises(RuntimeError, match="RequestsPerDay"):
+        orchestrator.run_agent_with_retry(_DummyAgent(), "prompt")
+    assert sleeps == []
