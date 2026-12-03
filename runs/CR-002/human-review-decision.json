@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-002",
+  "gate": "review",
+  "decision": "APPROVED",
+  "reason": "Diff de producto auditado manualmente; sin hallazgos bloqueantes en ReviewerAgent ni SecurityAgent. Observaciones menores diferidas en 10-human-review-decisions.md.",
+  "status_at_decision": "AWAITING_REVIEW_DECISIONS",
+  "recorded_at": "2026-12-03T19:18:50.884980+00:00",
+  "recorded_by": "David Torres / Human Reviewer"
+}

@@ -1,0 +1,85 @@
+{
+  "change_id": "CR-002",
+  "created_at": "2026-12-03T07:08:22.336123+00:00",
+  "status": "READY_FOR_HUMAN_MERGE",
+  "human_gates": {
+    "requirements": "APPROVED",
+    "plan": "APPROVED",
+    "review": "APPROVED",
+    "release": "APPROVED"
+  },
+  "verification": "PASS",
+  "review": "DONE",
+  "security": "DONE",
+  "iterations": 0,
+  "updated_at": "2026-12-03T20:24:43.442056+00:00",
+  "history": [
+    {
+      "at": "2026-12-03T07:10:49.321551+00:00",
+      "from": "INTAKE_PENDING",
+      "to": "AWAITING_REQUIREMENTS_CLARIFICATION",
+      "note": "IntakeAgent completed"
+    },
+    {
+      "at": "2026-12-03T15:11:37.499632+00:00",
+      "from": "AWAITING_REQUIREMENTS_CLARIFICATION",
+      "to": "PLANNING_PENDING",
+      "note": "Human Gate (requirements): APPROVED by David Torres / Product Owner"
+    },
+    {
+      "at": "2026-12-03T16:32:34.234711+00:00",
+      "from": "PLANNING_PENDING",
+      "to": "AWAITING_PLAN_APPROVAL",
+      "note": "PlannerAgent completed"
+    },
+    {
+      "at": "2026-12-03T17:06:48.514134+00:00",
+      "from": "AWAITING_PLAN_APPROVAL",
+      "to": "CODING_PENDING",
+      "note": "Human Gate (plan): APPROVED by David Torres / Tech Lead"
+    },
+    {
+      "at": "2026-12-03T18:39:06.233477+00:00",
+      "from": "CODING_PENDING",
+      "to": "TEST_ANALYSIS_PENDING",
+      "note": "CoderAgent (implement) passed deterministic verification"
+    },
+    {
+      "at": "2026-12-03T18:43:29.527214+00:00",
+      "from": "TEST_ANALYSIS_PENDING",
+      "to": "REVIEW_PENDING",
+      "note": "TestAnalystAgent completed and deterministic verification passed (committed: tests/product/test_event_modification_edges.py)"
+    },
+    {
+      "at": "2026-12-03T18:44:41.877790+00:00",
+      "from": "REVIEW_PENDING",
+      "to": "REVIEW_PENDING",
+      "note": "ReviewerAgent completed; checkpoint saved before SecurityAgent"
+    },
+    {
+      "at": "2026-12-03T18:46:08.030912+00:00",
+      "from": "REVIEW_PENDING",
+      "to": "AWAITING_REVIEW_DECISIONS",
+      "note": "Independent ReviewerAgent and SecurityAgent completed"
+    },
+    {
+      "at": "2026-12-03T19:18:52.649115+00:00",
+      "from": "AWAITING_REVIEW_DECISIONS",
+      "to": "EVIDENCE_PENDING",
+      "note": "Human Gate (review): APPROVED by David Torres / Human Reviewer"
+    },
+    {
+      "at": "2026-12-03T19:20:25.637464+00:00",
+      "from": "EVIDENCE_PENDING",
+      "to": "AWAITING_RELEASE_DECISION",
+      "note": "EvidenceAgent consolidated summary, traceability and factory-run.json"
+    },
+    {
+      "at": "2026-12-03T20:24:43.442056+00:00",
+      "from": "AWAITING_RELEASE_DECISION",
+      "to": "READY_FOR_HUMAN_MERGE",
+      "note": "Human Gate (release): APPROVED by David Torres / Release Manager"
+    }
+  ],
+  "base_commit": "1a6238a1284248853d803ccefed222596c9688ce"
+}

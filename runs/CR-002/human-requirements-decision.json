@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-002",
+  "gate": "requirements",
+  "decision": "APPROVED",
+  "reason": "Se aclaran los puntos solicitados en el intake report",
+  "status_at_decision": "AWAITING_REQUIREMENTS_CLARIFICATION",
+  "recorded_at": "2026-12-03T15:11:10.674171+00:00",
+  "recorded_by": "David Torres / Product Owner"
+}

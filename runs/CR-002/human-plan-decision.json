@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-002",
+  "gate": "plan",
+  "decision": "APPROVED",
+  "reason": "Despu\u00e9s de realizar la revisi\u00f3n humana en el plan de implementaci\u00f3n, se toma la decisi\u00f3n de aprobarlo por respetar la arquitectura, establecer test y no haber preguntas",
+  "status_at_decision": "AWAITING_PLAN_APPROVAL",
+  "recorded_at": "2026-12-03T17:06:29.508985+00:00",
+  "recorded_by": "David Torres / Tech Lead"
+}
