@@ -625,8 +625,16 @@ def _evidence_outputs_valid(change_id: str) -> list[str]:
                 missing_or_bad.append(f"{name} (invalid JSON)")
     return missing_or_bad
 
-
 def _run_evidence(change_id: str) -> tuple[bool, list[str]]:
+    run_dir = _run_dir(change_id)
+    state = _load_state(change_id)
+    human_gates = state.get("human_gates", {})
+    existing_artifacts = sorted(
+        p.name
+        for p in run_dir.iterdir()
+        if p.is_file()
+        and p.name not in {"tool-calls.jsonl", *artifacts.EVIDENCE_WRITABLE_FILES}
+    )
     missing: list[str] = []
     for attempt in range(1, MAX_AGENT_ARTIFACT_ATTEMPTS + 1):
         retry_hint = (
@@ -640,11 +648,22 @@ def _run_evidence(change_id: str) -> tuple[bool, list[str]]:
             f"Use list_repo_files('runs/{change_id}') and read_repo_file to inspect "
             "every produced artifact in the run folder. Never fabricate missing data.\n"
             "Write ALL three deliverables via write_run_evidence:\n"
-            f"1. {artifacts.EVIDENCE_SUMMARY}\n"
-            f"2. {artifacts.TRACEABILITY}\n"
-            f"3. {artifacts.FACTORY_RUN} (valid JSON)\n"
-            "End 14-evidence-summary.md with a clear READY or NOT READY recommendation "
-            "and 'Human release decision required: YES'."
+            f"1. {artifacts.EVIDENCE_SUMMARY} — MUST document ALL Human Gate decisions "
+            f"from factory-state.json ({json.dumps(human_gates)}), reference "
+            "08-review-report.md and 09-security-report.md (plus re-review files if "
+            "present), cite exact verification counts, and end with "
+            "'RECOMMENDATION: READY' or 'RECOMMENDATION: NOT READY' and "
+            "'Human release decision required: YES'.\n"
+            f"2. {artifacts.TRACEABILITY} — full requirement/AC traceability table.\n"
+            f"3. {artifacts.FACTORY_RUN} — valid JSON object with exact keys:\n"
+            f'   - "change_id": "{change_id}"\n'
+            '   - "status": "AWAITING_RELEASE_DECISION" (NEVER "COMPLETED")\n'
+            '   - "recommendation": "READY" or "NOT READY"\n'
+            f'   - "verification": "{state.get("verification", "NOT_RUN")}"\n'
+            f'   - "human_gates": {json.dumps(human_gates)}\n'
+            f'   - "artifacts_present": {json.dumps(existing_artifacts)}\n'
+            '   - "open_blocking_findings": <integer>\n'
+            '   - "human_release_decision_required": true\n'
             f"{retry_hint}"
         )
         print(f"[{change_id}] Running EvidenceAgent (attempt={attempt})...")
@@ -657,7 +676,6 @@ def _run_evidence(change_id: str) -> tuple[bool, list[str]]:
         if not missing:
             return True, []
     return False, missing
-
 
 def advance_run(change_id: str) -> dict:
     load_dotenv(REPO_ROOT / ".env")
