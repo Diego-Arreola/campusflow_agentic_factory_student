@@ -8,7 +8,7 @@ from .domain import Event, Registration
 
 class SQLiteCampusFlowRepository:
     def __init__(self, db_path: str | Path = ":memory:") -> None:
-        self.connection = sqlite3.connect(str(db_path))
+        self.connection = sqlite3.connect(str(db_path), check_same_thread=False)
         self.connection.row_factory = sqlite3.Row
         self._create_schema()
 

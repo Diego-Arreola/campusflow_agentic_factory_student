@@ -1,8 +1,14 @@
+from __future__ import annotations
+
+import csv
+import io
+
 from .errors import (
     CapacityReachedError,
     EventNotFoundError,
     InvalidEventError,
     RegistrationNotFoundError,
+    UnauthorizedError,
 )
 from .repository import SQLiteCampusFlowRepository
 
@@ -39,3 +45,25 @@ class CampusFlowService:
             raise RegistrationNotFoundError(
                 f"user {user_id!r} is not registered for event {event_id}"
             )
+
+    def export_registrations(self, event_id: int, actor_id: str | None) -> str:
+        event = self.repository.get_event(event_id)
+        if event is None:
+            raise EventNotFoundError(f"event {event_id} not found")
+
+        if not actor_id or not actor_id.strip() or actor_id.strip() != event.owner_id:
+            raise UnauthorizedError("Unauthorized exporter")
+
+        registrations = self.repository.list_registrations(event_id)
+
+        output = io.StringIO()
+        writer = csv.writer(output, lineterminator="\n")
+        writer.writerow(["event_id", "user_id"])
+
+        for reg in registrations:
+            uid_str = str(reg.user_id)
+            if uid_str and uid_str[0] in ("=", "+", "-", "@", "\t", "\r"):
+                uid_str = "'" + uid_str
+            writer.writerow([reg.event_id, uid_str])
+
+        return output.getvalue()
