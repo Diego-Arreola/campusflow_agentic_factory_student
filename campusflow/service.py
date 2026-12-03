@@ -1,5 +1,6 @@
 from .errors import (
     CapacityReachedError,
+    DuplicateRegistrationError,
     EventNotFoundError,
     InvalidEventError,
     RegistrationNotFoundError,
@@ -27,9 +28,12 @@ class CampusFlowService:
         event = self.repository.get_event(event_id)
         if event is None:
             raise EventNotFoundError(f"event {event_id} not found")
+        if self.repository.has_registration(event_id, user_id):
+            raise DuplicateRegistrationError(
+                f"user {user_id!r} is already registered for event {event_id}"
+            )
         if self.repository.count_registrations(event_id) >= event.capacity:
             raise CapacityReachedError(f"event {event_id} is full")
-        # Deliberate gap for CR-003: no duplicate check yet.
         return self.repository.add_registration(event_id, user_id)
 
     def cancel(self, event_id: int, user_id: str) -> None:
