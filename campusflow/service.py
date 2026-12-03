@@ -1,15 +1,23 @@
+from __future__ import annotations
+
 from .errors import (
     CapacityReachedError,
     EventNotFoundError,
     InvalidEventError,
     RegistrationNotFoundError,
+    UnauthorizedError,
 )
 from .repository import SQLiteCampusFlowRepository
 
 
 class CampusFlowService:
-    def __init__(self, repository: SQLiteCampusFlowRepository) -> None:
+    def __init__(
+        self,
+        repository: SQLiteCampusFlowRepository,
+        admin_ids: set[str] | None = None,
+    ) -> None:
         self.repository = repository
+        self.admin_ids = set(admin_ids) if admin_ids is not None else set()
 
     def create_event(self, title: str, capacity: int, owner_id: str):
         if not title.strip():
@@ -19,6 +27,43 @@ class CampusFlowService:
         if not owner_id.strip():
             raise InvalidEventError("owner_id is required")
         return self.repository.create_event(title.strip(), capacity, owner_id.strip())
+
+    def update_event(
+        self,
+        event_id: int,
+        actor_id: str | None,
+        title: str,
+        capacity: int,
+    ):
+        event = self.repository.get_event(event_id)
+        if event is None:
+            raise EventNotFoundError(f"event {event_id} not found")
+
+        normalized_actor = (
+            actor_id.strip()
+            if actor_id is not None and isinstance(actor_id, str)
+            else None
+        )
+        is_owner = (
+            normalized_actor is not None
+            and normalized_actor == event.owner_id
+        )
+        is_admin = (
+            normalized_actor is not None
+            and normalized_actor in self.admin_ids
+        )
+
+        if not is_owner and not is_admin:
+            raise UnauthorizedError(
+                "unauthorized: only event owner or administrator can modify event"
+            )
+
+        if not title.strip():
+            raise InvalidEventError("title is required")
+        if capacity <= 0:
+            raise InvalidEventError("capacity must be greater than zero")
+
+        return self.repository.update_event(event_id, title.strip(), capacity)
 
     def list_events(self):
         return self.repository.list_events()

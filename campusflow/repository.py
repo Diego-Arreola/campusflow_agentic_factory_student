@@ -8,7 +8,8 @@ from .domain import Event, Registration
 
 class SQLiteCampusFlowRepository:
     def __init__(self, db_path: str | Path = ":memory:") -> None:
-        self.connection = sqlite3.connect(str(db_path))
+        self.db_path = db_path
+        self.connection = sqlite3.connect(str(db_path), check_same_thread=False)
         self.connection.row_factory = sqlite3.Row
         self._create_schema()
 
@@ -46,6 +47,21 @@ class SQLiteCampusFlowRepository:
         if row is None:
             return None
         return Event(row["id"], row["title"], row["capacity"], row["owner_id"])
+
+    def update_event(self, event_id: int, title: str, capacity: int) -> Event:
+        cursor = self.connection.execute(
+            "UPDATE events SET title = ?, capacity = ? WHERE id = ?",
+            (title, capacity, event_id),
+        )
+        self.connection.commit()
+        if cursor.rowcount == 0:
+            from .errors import EventNotFoundError
+            raise EventNotFoundError(f"event {event_id} not found")
+        event = self.get_event(event_id)
+        if event is None:
+            from .errors import EventNotFoundError
+            raise EventNotFoundError(f"event {event_id} not found")
+        return event
 
     def list_events(self) -> list[Event]:
         rows = self.connection.execute(
