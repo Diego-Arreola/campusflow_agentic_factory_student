@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-001",
+  "gate": "review",
+  "decision": "APPROVED",
+  "reason": "Sin hallazgos MUST FIX ni HIGH/MEDIUM/LOW. RF-01 (renombrar test en test_service.py) se difiere como OPTIONAL. Nota: En local el secret scan fue determinista por regex en tools_security.py, no Gitleaks.",
+  "status_at_decision": "AWAITING_REVIEW_DECISIONS",
+  "recorded_at": "2026-12-03T02:54:55.681483+00:00",
+  "recorded_by": "David Torres / Human Reviewer"
+}

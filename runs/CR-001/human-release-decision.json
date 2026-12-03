@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-001",
+  "gate": "release",
+  "decision": "APPROVED",
+  "reason": "Evidencia verificada:  0 MUST FIX, 0 hallazgos de seguridad, RF-01 diferido como OPTIONAL, 4 gates y 12 artefactos consistentes.",
+  "status_at_decision": "AWAITING_RELEASE_DECISION",
+  "recorded_at": "2026-12-03T04:40:12.633128+00:00",
+  "recorded_by": "David Torres / Release Manager"
+}
