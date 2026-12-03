@@ -676,3 +676,39 @@ def test_commit_test_analyst_files_commits_only_product_tests_on_factory_branch(
     ).stdout.splitlines()
     assert committed_in_head == ["tests/product/test_edge.py"]
     assert "README.md" in _git("status", "--porcelain").stdout
+
+
+def test_intake_has_open_ambiguities_distinguishes_none_from_real_questions() -> None:
+    clean_report = (
+        "STATUS: PROCEED\n\n"
+        "## Ambiguities & Questions for Product Owner\n"
+        "- None.\n"
+    )
+    ambiguous_report = (
+        "STATUS: PROCEED\n\n"
+        "## Ambiguities & Questions for Product Owner\n"
+        "- **Role Identification:** Administrator role is not modeled in domain.py.\n"
+    )
+    assert orchestrator._intake_has_open_ambiguities(clean_report) is False
+    assert orchestrator._intake_has_open_ambiguities(ambiguous_report) is True
+
+
+def test_run_intake_forces_clarification_when_proceed_lists_ambiguities(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_dir = tmp_path / "runs" / "CR-002"
+    run_dir.mkdir(parents=True)
+    (run_dir / artifacts.CHANGE_REQUEST).write_text("# CR-002\n", encoding="utf-8")
+
+    monkeypatch.setattr(orchestrator, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(
+        orchestrator,
+        "run_agent_with_retry",
+        lambda *_args, **_kwargs: (
+            "STATUS: PROCEED\n\n"
+            "## Ambiguities & Questions for Product Owner\n"
+            "- Administrator role model is undefined.\n"
+        ),
+    )
+
+    assert orchestrator._run_intake("CR-002") == "AWAITING_REQUIREMENTS_CLARIFICATION"

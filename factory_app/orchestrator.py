@@ -301,6 +301,36 @@ def run_agent_with_retry(
 
 
 
+_AMBIGUITY_HEADER_RE = re.compile(
+    r"^#{1,6}\s+.*ambiguit.*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_NO_AMBIGUITY_LINE_RE = re.compile(
+    r"^(?:none(?:\s+(?:identified|found|at\s+this\s+time|applicable))?"
+    r"|n/?a"
+    r"|no\s+(?:ambiguities|open\s+questions|questions|clarifications?)(?:\s+.*)?)"
+    r"\.?$",
+    re.IGNORECASE,
+)
+
+
+def _intake_has_open_ambiguities(report: str) -> bool:
+    """Return True if 01-intake-report.md lists unresolved ambiguities/questions."""
+    match = _AMBIGUITY_HEADER_RE.search(report)
+    if not match:
+        return False
+    rest = report[match.end() :]
+    next_heading = re.search(r"^#{1,6}\s+", rest, re.MULTILINE)
+    section = rest[: next_heading.start()] if next_heading else rest
+
+    for raw_line in section.splitlines():
+        cleaned = re.sub(r"^\s*(?:[-*]|\d+\.)\s*", "", raw_line).strip()
+        cleaned = cleaned.strip("*_` ").strip()
+        if not cleaned or _NO_AMBIGUITY_LINE_RE.match(cleaned):
+            continue
+        return True
+    return False
+
 def _run_intake(change_id: str) -> str:
     run_dir = _run_dir(change_id)
     cr_text = (run_dir / artifacts.CHANGE_REQUEST).read_text(encoding="utf-8")
@@ -320,6 +350,12 @@ def _run_intake(change_id: str) -> str:
 
     status = parse_status(report, {"PROCEED", "HUMAN_CLARIFICATION_REQUIRED"})
     if status == "PROCEED":
+        if _intake_has_open_ambiguities(report):
+            print(
+                f"[{change_id}] GUARD: IntakeAgent emitted PROCEED with open "
+                "ambiguities; forcing AWAITING_REQUIREMENTS_CLARIFICATION."
+            )
+            return "AWAITING_REQUIREMENTS_CLARIFICATION"
         return "PLANNING_PENDING"
     if status == "HUMAN_CLARIFICATION_REQUIRED":
         return "AWAITING_REQUIREMENTS_CLARIFICATION"
@@ -797,9 +833,22 @@ def advance_run(change_id: str) -> dict:
 
         if current == "INTAKE_PENDING":
             next_status = _run_intake(change_id)
+            note = "IntakeAgent completed"
             if next_status == "PLANNING_PENDING":
                 state.setdefault("human_gates", {})["requirements"] = "NOT_REQUIRED"
-            state = _save_state(change_id, state, next_status, "IntakeAgent completed")
+            elif next_status == "AWAITING_REQUIREMENTS_CLARIFICATION":
+                intake_path = _run_dir(change_id) / artifacts.INTAKE_REPORT
+                if intake_path.is_file():
+                    raw = intake_path.read_text(encoding="utf-8")
+                    if (
+                            parse_status(raw, {"PROCEED", "HUMAN_CLARIFICATION_REQUIRED"})
+                            == "PROCEED"
+                    ):
+                        note = (
+                            "IntakeAgent returned PROCEED with open ambiguities; "
+                            "escalated fail-closed to Product Owner"
+                        )
+            state = _save_state(change_id, state, next_status, note)
             continue
 
         if current == "PLANNING_PENDING":
