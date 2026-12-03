@@ -677,6 +677,76 @@ def _run_evidence(change_id: str) -> tuple[bool, list[str]]:
             return True, []
     return False, missing
 
+def _commit_test_analyst_files(change_id: str) -> list[str]:
+    """Deterministically commit TestAnalystAgent changes under tests/product/."""
+    tests_dir = REPO_ROOT / "tests" / "product"
+    if not (REPO_ROOT / ".git").exists() or not tests_dir.is_dir():
+        return []
+
+    branch_res = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    expected_branch = _branch_name(change_id)
+    if branch_res.returncode != 0 or branch_res.stdout.strip() != expected_branch:
+        return []
+
+    status_res = subprocess.run(
+        ["git", "status", "--porcelain", "--", "tests/product"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if status_res.returncode != 0 or not status_res.stdout.strip():
+        return []
+
+    add_res = subprocess.run(
+        ["git", "add", "--", "tests/product"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if add_res.returncode != 0:
+        raise RuntimeError(f"git add tests/product failed: {add_res.stderr.strip()}")
+
+    staged_res = subprocess.run(
+        ["git", "diff", "--cached", "--name-only", "--", "tests/product"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    staged_files = [
+        line.strip() for line in staged_res.stdout.splitlines() if line.strip()
+    ]
+    if not staged_files:
+        return []
+
+    commit_res = subprocess.run(
+        [
+            "git",
+            "commit",
+            "-m",
+            f"test({change_id}): add TestAnalystAgent tests",
+            "--",
+            "tests/product",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if commit_res.returncode != 0:
+        raise RuntimeError(
+            f"git commit tests/product failed: {commit_res.stderr.strip()}"
+        )
+    return staged_files
+
 def advance_run(change_id: str) -> dict:
     load_dotenv(REPO_ROOT / ".env")
     state = _load_state(change_id)
@@ -787,11 +857,15 @@ def advance_run(change_id: str) -> dict:
             passed, _ = _run_verification(change_id, artifacts.VERIFICATION)
             state["verification"] = "PASS" if passed else "FAIL"
             if passed:
+                committed_tests = _commit_test_analyst_files(change_id)
+                note = "TestAnalystAgent completed and deterministic verification passed"
+                if committed_tests:
+                    note += f" (committed: {', '.join(committed_tests)})"
                 state = _save_state(
                     change_id,
                     state,
                     "REVIEW_PENDING",
-                    "TestAnalystAgent completed and deterministic verification passed",
+                    note,
                 )
                 continue
 

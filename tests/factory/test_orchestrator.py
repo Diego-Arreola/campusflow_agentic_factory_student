@@ -635,3 +635,44 @@ def test_gate3_approved_transitions_to_ready_for_human_merge(
     final_state = orchestrator.advance_run("CR-001")
     assert final_state["status"] == "READY_FOR_HUMAN_MERGE"
     assert any("Release Manager" in h["note"] for h in final_state["history"])
+
+def test_commit_test_analyst_files_commits_only_product_tests_on_factory_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", *args],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+    _git("init", "-b", "main")
+    _git("config", "user.name", "Test Bot")
+    _git("config", "user.email", "bot@example.com")
+    (tmp_path / "tests" / "product").mkdir(parents=True)
+    (tmp_path / "README.md").write_text("base\n", encoding="utf-8")
+    _git("add", "README.md")
+    _git("commit", "-m", "initial")
+
+    monkeypatch.setattr(orchestrator, "REPO_ROOT", tmp_path)
+
+    edge_test = tmp_path / "tests" / "product" / "test_edge.py"
+    edge_test.write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+    outside_file = tmp_path / "README.md"
+    outside_file.write_text("modified outside scope\n", encoding="utf-8")
+
+    # En main no debe commitear nada
+    assert orchestrator._commit_test_analyst_files("CR-003") == []
+
+    # En factory/CR-003 debe commitear solo tests/product/
+    _git("checkout", "-b", "factory/CR-003")
+    committed = orchestrator._commit_test_analyst_files("CR-003")
+    assert committed == ["tests/product/test_edge.py"]
+
+    committed_in_head = _git(
+        "show", "--pretty=", "--name-only", "HEAD"
+    ).stdout.splitlines()
+    assert committed_in_head == ["tests/product/test_edge.py"]
+    assert "README.md" in _git("status", "--porcelain").stdout
