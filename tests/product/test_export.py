@@ -126,3 +126,17 @@ def test_api_export_endpoint(client):
         headers={"X-User-Id": "intruder"},
     )
     assert res_403_wrong.status_code == 403
+
+
+def test_export_registrations_whitespace_owner_matching(service):
+    event = service.create_event("Whitespace Owner", 5, "org-123")
+    service.register(event.id, "user-1")
+
+    csv_data = service.export_registrations(event.id, "org-123")
+    assert "user-1" in csv_data
+
+    # Whitespace-padded owner ID should be normalized/accepted
+    csv_data_padded = service.export_registrations(
+        event.id, "  org-123  "
+    )
+    assert "user-1" in csv_data_padded
