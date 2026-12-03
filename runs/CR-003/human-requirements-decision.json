@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-003",
+  "gate": "requirements",
+  "decision": "APPROVED",
+  "reason": "See 02-human-clarification.md",
+  "status_at_decision": "AWAITING_REQUIREMENTS_CLARIFICATION",
+  "recorded_at": "2026-12-03T20:05:42.924085+00:00",
+  "recorded_by": "Josue Torres / Product Owner"
+}

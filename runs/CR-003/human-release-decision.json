@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-003",
+  "gate": "release",
+  "decision": "APPROVED",
+  "reason": "Evidence reviewed, ready",
+  "status_at_decision": "AWAITING_RELEASE_DECISION",
+  "recorded_at": "2026-12-03T21:13:16.891623+00:00",
+  "recorded_by": "Jose Murcia / Release Manager"
+}
