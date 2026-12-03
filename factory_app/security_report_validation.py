@@ -161,7 +161,11 @@ def validate_security_report(
         if not _section_present(content, heading):
             errors.append(f"missing section: {heading}")
 
-    if HUMAN_DECISION_LINE not in content.splitlines():
+    human_decision_re = re.compile(
+        r"^\s*(?:[-*]\s+)?(?:\*\*)?Human decision required:(?:\*\*)?\s*(?:\*\*)?YES(?:\*\*)?\s*$",
+        re.MULTILINE,
+    )
+    if not human_decision_re.search(content):
         errors.append(f"missing required line: {HUMAN_DECISION_LINE!r}")
     if contains_secret_material(content):
         errors.append("report must not contain secret material")
@@ -187,7 +191,11 @@ def validate_security_report(
         for sev in VALID_SEVERITIES
     }
     for sev in VALID_SEVERITIES:
-        matches = re.findall(rf"^{sev} count:\s*(\d+)\s*$", content, re.MULTILINE)
+        matches = re.findall(
+            rf"^\s*(?:[-*]\s+)?(?:\*\*)?{sev} count:(?:\*\*)?\s*(?:\*\*)?(\d+)(?:\*\*)?\s*$",
+            content,
+            re.MULTILINE,
+        )
         if not matches:
             errors.append(f"missing summary count for {sev}")
         elif len(matches) > 1:

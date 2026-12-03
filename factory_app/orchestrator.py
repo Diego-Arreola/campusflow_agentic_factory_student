@@ -805,14 +805,26 @@ def advance_run(change_id: str) -> dict:
                     "Cannot run review: 07-verification.txt missing or not VERIFY_REPO: PASS",
                 )
                 continue
-            if not _run_reviewer(change_id, "review"):
+            review_done = (
+                    state.get("review") == "DONE"
+                    and (_run_dir(change_id) / artifacts.REVIEW_REPORT).is_file()
+            )
+            if not review_done:
+                if not _run_reviewer(change_id, "review"):
+                    state = _save_state(
+                        change_id,
+                        state,
+                        "HUMAN_ESCALATION_REQUIRED",
+                        "ReviewerAgent did not produce a valid 08-review-report.md",
+                    )
+                    continue
+                state["review"] = "DONE"
                 state = _save_state(
                     change_id,
                     state,
-                    "HUMAN_ESCALATION_REQUIRED",
-                    "ReviewerAgent did not produce a valid 08-review-report.md",
+                    "REVIEW_PENDING",
+                    "ReviewerAgent completed; checkpoint saved before SecurityAgent",
                 )
-                continue
             if not _run_security(change_id, "review"):
                 state = _save_state(
                     change_id,
@@ -821,7 +833,6 @@ def advance_run(change_id: str) -> dict:
                     "SecurityAgent did not produce a valid 09-security-report.md",
                 )
                 continue
-            state["review"] = "DONE"
             state["security"] = "DONE"
             state = _save_state(
                 change_id,

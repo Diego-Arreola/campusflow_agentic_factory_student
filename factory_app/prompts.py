@@ -511,7 +511,8 @@ output:
     - "HIGH count: <N>"
     - "MEDIUM count: <N>"
     - "LOW count: <N>"
-    - "Human decision required: YES"
+    - "Human decision required: YES"  
+  summary_format: "Write each summary_lines entry as a plain line with no bullets or bold markers."
   scanner_policy:
     - SCA severity without evidence means BLOCKED; do not create UNKNOWN.
     - Gitleaks runs in GitHub Actions only; never claim it ran locally.
