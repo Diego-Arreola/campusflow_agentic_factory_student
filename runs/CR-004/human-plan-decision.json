@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-004",
+  "gate": "plan",
+  "decision": "APPROVED",
+  "reason": "Plan approved by Tech Lead with constraints: (1) normalize actor_id via strip() so blank headers raise UnauthorizedError; (2) use explicit lineterminator='\\n' (or parse with csv.reader in tests) so CSV line endings are consistent; (3) include embedded newline (\\n) edge cases in CSV escaping tests alongside commas, quotes, and formula-injection prefixes; (4) campusflow/repository.py is authorized within scope strictly to add check_same_thread=False in sqlite3.connect for FastAPI TestClient compatibility (list_registrations already uses ORDER BY id).",
+  "status_at_decision": "AWAITING_PLAN_APPROVAL",
+  "recorded_at": "2026-12-03T23:10:35.443582+00:00",
+  "recorded_by": "David Torres / Tech Lead"
+}

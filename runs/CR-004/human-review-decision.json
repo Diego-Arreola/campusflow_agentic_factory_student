@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-004",
+  "gate": "review",
+  "decision": "APPROVED",
+  "reason": "Diff de producto y pruebas auditados manualmente; autorizacion en Service, csv.writer, neutralizacion de formulas y alcance verificados sin hallazgos bloqueantes.",
+  "status_at_decision": "AWAITING_REVIEW_DECISIONS",
+  "recorded_at": "2026-12-03T23:54:14.669293+00:00",
+  "recorded_by": "David Torres / Human Reviewer"
+}

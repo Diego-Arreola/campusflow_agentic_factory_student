@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-004",
+  "gate": "requirements",
+  "decision": "APPROVED",
+  "reason": "PO policy for CR-004: (1) Authorization: only the event owner (actor_id == event.owner_id, passed via X-User-Id header in API) may export; enforce in CampusFlowService and raise UnauthorizedError (HTTP 403) when missing or unauthorized. (2) CSV schema: strictly two columns 'event_id,user_id' (no extra fields or unrelated user data), active registrations only in deterministic registration id order, header-only CSV when an event has zero active registrations, RFC 4180 escaping via Python csv module (no manual string join), and neutralize spreadsheet formula injection for values starting with '=', '+', '-', '@', tab, or CR. (3) Unknown event: raise EventNotFoundError (HTTP 404). (4) Endpoint: GET /events/{event_id}/registrations/export returning text/csv.",
+  "status_at_decision": "AWAITING_REQUIREMENTS_CLARIFICATION",
+  "recorded_at": "2026-12-03T23:04:42.833360+00:00",
+  "recorded_by": "David Torres / Product Owner"
+}

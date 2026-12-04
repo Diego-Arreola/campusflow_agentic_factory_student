@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-004",
+  "gate": "release",
+  "decision": "APPROVED",
+  "reason": "Evidencia verificada (14-evidence-summary.md, traceability.md y factory-run.json consistentes con 07-verification.txt, 08-review-report.md y 09-security-report.md)",
+  "status_at_decision": "AWAITING_RELEASE_DECISION",
+  "recorded_at": "2026-12-04T00:05:48.361778+00:00",
+  "recorded_by": "David Torres / Release Manager"
+}
