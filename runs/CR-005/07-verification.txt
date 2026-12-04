@@ -1,0 +1,21 @@
+........................................................................ [ 48%]
+...........................................................x............ [ 96%]
+......                                                                   [100%]
+============================== warnings summary ===============================
+factory_app\workflows.py:6
+  C:\Users\ItzKe\Documents\9no_Semestre\Ingenieria asistida con IA\campusflow_agentic_factory_student\factory_app\workflows.py:6: DeprecationWarning: SequentialAgent is deprecated in favor of Workflow and will be removed in a future version. Workflow cannot yet be used as an LlmAgent sub-agent.
+    planning_pipeline = SequentialAgent(
+
+factory_app\workflows.py:23
+  C:\Users\ItzKe\Documents\9no_Semestre\Ingenieria asistida con IA\campusflow_agentic_factory_student\factory_app\workflows.py:23: DeprecationWarning: ParallelAgent is deprecated in favor of Workflow and will be removed in a future version. Workflow cannot yet be used as an LlmAgent sub-agent.
+    independent_review_pipeline = ParallelAgent(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+149 passed, 1 xfailed, 2 warnings in 20.29s
+All checks passed!
+
+$ C:\Users\ItzKe\Documents\9no_Semestre\Ingenieria asistida con IA\campusflow_agentic_factory_student\.venv\Scripts\python.exe -m pytest -q
+
+$ C:\Users\ItzKe\Documents\9no_Semestre\Ingenieria asistida con IA\campusflow_agentic_factory_student\.venv\Scripts\python.exe -m ruff check campusflow tests factory_app scripts
+
+VERIFY_REPO: PASS

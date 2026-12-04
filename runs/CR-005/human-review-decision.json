@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-005",
+  "gate": "review",
+  "decision": "APPROVED",
+  "reason": "No blocking findings in review report and security report",
+  "status_at_decision": "AWAITING_REVIEW_DECISIONS",
+  "recorded_at": "2026-12-04T00:36:22.406068+00:00",
+  "recorded_by": "Jose Murcia / Tech Lead"
+}

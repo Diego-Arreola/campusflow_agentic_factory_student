@@ -1,0 +1,30 @@
+{
+  "change_id": "CR-005",
+  "status": "AWAITING_RELEASE_DECISION",
+  "recommendation": "READY",
+  "verification": "PASS",
+  "human_gates": {
+    "requirements": "APPROVED",
+    "plan": "APPROVED",
+    "review": "APPROVED",
+    "release": "PENDING"
+  },
+  "artifacts_present": [
+    "00-change-request.md",
+    "01-intake-report.md",
+    "02-human-clarification.md",
+    "03-implementation-plan.md",
+    "05-coder-report.md",
+    "06-test-analysis.md",
+    "07-verification.txt",
+    "08-review-report.md",
+    "09-security-report.md",
+    "09-security-scans.json",
+    "factory-state.json",
+    "human-plan-decision.json",
+    "human-requirements-decision.json",
+    "human-review-decision.json"
+  ],
+  "open_blocking_findings": 0,
+  "human_release_decision_required": true
+}

@@ -1,0 +1,9 @@
+{
+  "change_id": "CR-005",
+  "gate": "plan",
+  "decision": "APPROVED",
+  "reason": "Plan reviewed and approved by Tech Lead",
+  "status_at_decision": "AWAITING_PLAN_APPROVAL",
+  "recorded_at": "2026-12-04T00:11:01.639025+00:00",
+  "recorded_by": "Jose Murcia / Tech Lead"
+}
