@@ -19,10 +19,12 @@ class EventCreate(BaseModel):
     title: str
     capacity: int = Field(gt=0)
     owner_id: str
+    is_popular: bool = False
 
 
 class RegistrationCreate(BaseModel):
     user_id: str
+    is_priority_user: bool = False
 
 
 @app.get("/events")
@@ -32,13 +34,15 @@ def list_events():
 
 @app.post("/events", status_code=201)
 def create_event(payload: EventCreate):
-    return service.create_event(payload.title, payload.capacity, payload.owner_id)
+    return service.create_event(
+        payload.title, payload.capacity, payload.owner_id, payload.is_popular
+    )
 
 
 @app.post("/events/{event_id}/registrations", status_code=201)
 def register(event_id: int, payload: RegistrationCreate):
     try:
-        return service.register(event_id, payload.user_id)
+        return service.register(event_id, payload.user_id, payload.is_priority_user)
     except EventNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
     except CapacityReachedError as exc:

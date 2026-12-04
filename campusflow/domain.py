@@ -13,6 +13,7 @@ class Event:
     title: str
     capacity: int
     owner_id: str
+    is_popular: bool = False
 
 
 @dataclass(frozen=True)
